@@ -902,6 +902,26 @@ if iswindows:
               if os.path.isfile(kinfopath):
                   found = True
                   print('Found MSIX K4PC kinf2024 file: ' + kinfopath)
+                  keypath=os.path.join(path, "Packages\\AMZNKindle.AmazonKindleReadingApp_m1sc522ngdk36","LocalCache\\Local\\Microsoft\\Crypto\\PCPKSP\\")
+                  if os.path.isdir(keypath):
+                    print("Found keys, copying if not done yet...")
+                    dst_dir=os.path.join(path, "\\Microsoft\\Crypto\\PCPKSP\\")
+                    os.makedirs(dst_dir, exist_ok=True)
+                    for root, dirs, files in os.walk(keypath):
+                      rel_path = os.path.relpath(root, keypath)
+                      target_dir = os.path.join(dst_dir, rel_path) if rel_path != "." else dst_dir
+                      os.makedirs(target_dir, exist_ok=True)
+                      for file in files:
+                          src_file = os.path.join(root, file)
+                          dst_file = os.path.join(target_dir, file)
+                          # Skip if the file already exists
+                          if not os.path.exists(dst_file):
+                            print("Copying {}".format(file))
+                            with open(src_file, "rb") as f_src, open(dst_file, "wb") as f_dst:
+                              chunk = f_src.read(1024 * 1024)
+                              while chunk:  
+                                f_dst.write(chunk)
+                                chunk = f_src.read(1024 * 1024)
                   kInfoFiles.append(kinfopath)
 
             # look for (K4PC 1.9.0 and later) .kinf2011 file
