@@ -45,10 +45,16 @@ def bord(x):
 
 try:
     from Cryptodome.Cipher import AES
-    from Cryptodome.Util.py3compat import bchr
 except ImportError:
     from Crypto.Cipher import AES
-    from Crypto.Util.py3compat import bchr
+
+try:
+    from Cryptodome.Util.py3compat import bchr
+except ImportError:
+    try:
+        from Crypto.Util.py3compat import bchr
+    except ImportError:
+        bchr = lambda n: bytes([n])
 
 try:
     # lzma library from calibre 4.6.0 or later
