@@ -508,34 +508,6 @@ class KFXZipBook:
             print("Decrypted relational container: {0}".format(filename))
             self.decrypted[filename] = opened
 
-    def _add_sibling_delivery_components(self, zf, totalpids):
-        # a partial bundle needs its siblings, or the format step never sees every
-        # fragment. Ones the archive already carries are skipped; one that refuses the
-        # key, or holds nothing to open, goes through unchanged rather than corrupted.
-        known = set(zf.namelist())
-        siblings = [(name, data) for name, data in _sibling_delivery_components(self.original_path or self.infile)
-                    if name not in known]
-        if not siblings:
-            return
-        if self.content_key is None:
-            self._ensure_content_key(totalpids)
-        opened_count = 0
-        for name, data in siblings:
-            opened = None
-            if self.content_key is not None:
-                try:
-                    opened = _open_delivery_component(data, self.content_key, self._key_holder,
-                                                      self.skeylist)
-                except Exception as ex:  # noqa: BLE001 - reported, and carried unchanged
-                    print("A delivery component beside the archive could not be opened ({0}: "
-                          "{1}); it is carried through unchanged.".format(type(ex).__name__, ex))
-            if opened is None:
-                opened = data
-            else:
-                opened_count += 1
-            self.external_components[name] = opened
-        print("Packaged {0:d} delivery component(s) found beside the archive; {1:d} opened."
-              .format(len(siblings), opened_count))
 
     def processBook(self, totalpids):
         totalpids = _expand_totalpids(totalpids, self.serials)
@@ -567,7 +539,7 @@ class KFXZipBook:
                     self.decrypted[filename] = outfile.getvalue()
 
             self._open_relational_components(zf, totalpids)
-            self._add_sibling_delivery_components(zf, totalpids)
+            # self._add_sibling_delivery_components(zf, totalpids) - KFX zip should contain alll the necessary data, since it is not a KFX file dragged into Calibre from the folder.
 
         if not self.decrypted:
             print("The .kfx-zip archive does not contain an encrypted DRMION file")
