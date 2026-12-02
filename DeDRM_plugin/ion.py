@@ -1363,6 +1363,11 @@ def is_serial_id(tok):
 def unwrap_secret_token(text, allow_plain=False, unwrap_fn=None):
     if not text:
         return []
+    try:
+      text=text.strip()
+    except Exception as e:
+      print("Could not strip text: {}".format(e))
+      
     if unwrap_fn is None:
         unwrap_fn = unwrap_account_secrets
     if (
