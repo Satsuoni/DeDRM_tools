@@ -78,3 +78,97 @@ def test_legacy_cookie_key_derivation(monkeypatch):
     import hashlib, binascii
     expected = binascii.a2b_hex(hashlib.sha256(b"fedcba98765432100123456789abcdef").hexdigest()[32:])
     assert legacy_obok.legacy_obok().get_legacy_cookie_id == expected
+
+
+# Windows MAC address lookup. A localized "ipconfig /all" (Korean, cp949)
+# used to raise UnicodeDecodeError, and the fallback called the removed wmic.
+KOREAN_IPCONFIG = """
+Windows IP 구성
+
+이더넷 어댑터 이더넷:
+   설명. . . . . . . . . . . . : Realtek PCIe GbE Family Controller
+   물리적 주소 . . . . . . . . : 00-1A-2B-3C-4D-5E
+   DHCPv6 클라이언트 DUID. . . : 00-01-00-01-2A-BB-CC-DD-00-1A-2B-3C-4D-5E
+
+무선 LAN 어댑터 Wi-Fi:
+   미디어 상태 . . . . . . . . : 미디어 연결 끊김
+   물리적 주소 . . . . . . . . : A4-B1-C2-D3-E4-F5
+
+터널 어댑터 Teredo:
+   물리적 주소 . . . . . . . . : 00-00-00-00-00-00-00-E0
+""".replace("\n", "\r\n").encode("cp949")
+
+
+class _Completed:
+    def __init__(self, stdout):
+        self.stdout = stdout
+
+
+@pytest.fixture
+def fake_commands(monkeypatch):
+    """Map a command name to the bytes it prints; unknown commands do not exist."""
+    outputs = {}
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd[0])
+        if cmd[0] not in outputs:
+            raise FileNotFoundError(cmd[0])
+        return _Completed(outputs[cmd[0]])
+
+    monkeypatch.setattr(obok.subprocess, "run", run)
+    return outputs, calls
+
+
+@pytest.fixture
+def korean_console(monkeypatch):
+    import ctypes, types
+    kernel32 = types.SimpleNamespace(GetConsoleOutputCP=lambda: 0, GetOEMCP=lambda: 949)
+    monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(kernel32=kernel32), raising=False)
+
+
+def test_win_run_decodes_localized_output_with_oem_codepage(fake_commands, korean_console):
+    outputs, _ = fake_commands
+    outputs["ipconfig"] = KOREAN_IPCONFIG
+    assert "물리적 주소" in obok.win_run(["ipconfig", "/all"])
+
+
+def test_win_run_returns_empty_for_missing_command(fake_commands):
+    assert obok.win_run(["wmic", "nic"]) == ""
+
+
+def test_win_macaddrs_parses_korean_ipconfig(fake_commands, korean_console):
+    outputs, calls = fake_commands
+    outputs["ipconfig"] = KOREAN_IPCONFIG
+    # the DUID and the 8-byte Teredo address are not MAC addresses
+    assert obok.win_macaddrs() == ["00:1A:2B:3C:4D:5E", "A4:B1:C2:D3:E4:F5"]
+    assert calls == ["ipconfig"]
+
+
+def test_win_macaddrs_survives_undecodable_output(fake_commands):
+    # no console code page available: still no exception, MACs still found
+    outputs, _ = fake_commands
+    outputs["ipconfig"] = KOREAN_IPCONFIG
+    assert obok.win_macaddrs() == ["00:1A:2B:3C:4D:5E", "A4:B1:C2:D3:E4:F5"]
+
+
+def test_win_macaddrs_falls_back_to_getmac_then_powershell(fake_commands):
+    outputs, calls = fake_commands
+    outputs["getmac"] = b'"A4-B1-C2-D3-E4-F5","\\Device\\Tcpip_{0}"\r\n'
+    assert obok.win_macaddrs() == ["A4:B1:C2:D3:E4:F5"]
+    assert calls == ["ipconfig", "getmac"]
+
+    del outputs["getmac"]
+    calls.clear()
+    outputs["powershell"] = b"A4:B1:C2:D3:E4:F5\r\nA4:B1:C2:D3:E4:F5\r\n"
+    assert obok.win_macaddrs() == ["A4:B1:C2:D3:E4:F5"]
+    assert calls == ["ipconfig", "getmac", "powershell"]
+    assert "wmic" not in calls
+
+
+def test_getmacaddrs_on_windows_uses_win_macaddrs(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(obok, "win_macaddrs", lambda: ["00:1A:2B:3C:4D:5E"])
+    lib = obok.KoboLibrary.__new__(obok.KoboLibrary)
+    lib._serials = ["N123456789"]
+    assert lib._KoboLibrary__getmacaddrs() == ["00:1A:2B:3C:4D:5E", "N123456789"]
