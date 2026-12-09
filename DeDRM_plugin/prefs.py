@@ -17,9 +17,15 @@ try:
 except:
     from standalone.jsonconfig import JSONConfig
 try:
-  from __init__ import PLUGIN_NAME
-except:
-  from . import PLUGIN_NAME
+    from __version import PLUGIN_NAME
+except ImportError:
+    try:
+        from __init__ import PLUGIN_NAME
+    except ImportError:
+        try:
+            from . import PLUGIN_NAME
+        except Exception:
+            PLUGIN_NAME = 'DeDRM'
 
 class DeDRM_Prefs():
     def __init__(self, json_path=None):
@@ -50,24 +56,12 @@ class DeDRM_Prefs():
         # we must actually set the prefs that are dictionaries and lists
         # to empty dictionaries and lists, otherwise we are unable to add to them
         # as then it just adds to the (memory only) dedrmprefs.defaults versions!
-        if self.dedrmprefs['bandnkeys'] == {}:
-            self.dedrmprefs['bandnkeys'] = {}
-        if self.dedrmprefs['adeptkeys'] == {}:
-            self.dedrmprefs['adeptkeys'] = {}
-        if self.dedrmprefs['ereaderkeys'] == {}:
-            self.dedrmprefs['ereaderkeys'] = {}
-        if self.dedrmprefs['kindlekeys'] == {}:
-            self.dedrmprefs['kindlekeys'] = {}
-        if self.dedrmprefs['androidkeys'] == {}:
-            self.dedrmprefs['androidkeys'] = {}
-        if self.dedrmprefs['pids'] == []:
-            self.dedrmprefs['pids'] = []
-        if self.dedrmprefs['serials'] == []:
-            self.dedrmprefs['serials'] = []
-        if self.dedrmprefs['lcp_passphrases'] == []:
-            self.dedrmprefs['lcp_passphrases'] = []
-        if self.dedrmprefs['adobe_pdf_passphrases'] == []:
-            self.dedrmprefs['adobe_pdf_passphrases'] = []
+        for _k in ('bandnkeys', 'adeptkeys', 'ereaderkeys', 'kindlekeys', 'androidkeys'):
+            if not dict.__contains__(self.dedrmprefs, _k):
+                dict.__setitem__(self.dedrmprefs, _k, {})
+        for _k in ('pids', 'serials', 'lcp_passphrases', 'adobe_pdf_passphrases'):
+            if not dict.__contains__(self.dedrmprefs, _k):
+                dict.__setitem__(self.dedrmprefs, _k, [])
 
     def __getitem__(self,kind = None):
         if kind is not None:
