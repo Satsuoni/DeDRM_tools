@@ -32,7 +32,7 @@ package_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if package_root not in sys.path:
     sys.path.insert(0, package_root)
 
-from .__init__ import print_opt, print_std_usage
+from . import print_opt, print_std_usage
 
 iswindows = sys.platform.startswith('win')
 isosx = sys.platform.startswith('darwin')

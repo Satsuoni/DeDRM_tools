@@ -23,7 +23,7 @@ change in the future.
 
 import os, sys
 
-from .__init__ import print_opt, print_std_usage
+from . import print_opt, print_std_usage
 
 iswindows = sys.platform.startswith('win')
 isosx = sys.platform.startswith('darwin')

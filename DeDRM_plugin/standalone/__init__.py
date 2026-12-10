@@ -149,7 +149,7 @@ def handle_single_argument(arg, next):
             print("Missing parameter for argument " + arg, file=sys.stderr)
             sys.exit(1)
 
-        config_file_path = next[0]
+        config_file_path = os.path.abspath(next[0])
         used_up = 1
 
     elif arg in ["--help", "--credits", "--verbose", "--quiet", "--extract", "--import", "--overwrite", "--force"]:

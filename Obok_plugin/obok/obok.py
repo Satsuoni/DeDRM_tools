@@ -320,6 +320,73 @@ def cached_kobodir_linux():
     return found
 
 
+# Reading MAC addresses on Windows.
+# Exactly 6 hex octets, not part of a longer run: skips DHCPv6 DUIDs and the
+# 8-byte tunnel adapter addresses that "ipconfig /all" also prints.
+WIN_MAC_RE = re.compile(r'(?<![0-9a-f:\-])((?:[0-9a-f]{2}[:\-]){5}[0-9a-f]{2})(?![0-9a-f:\-])', re.IGNORECASE)
+
+# Tried in order until one yields an address. wmic is gone from current
+# Windows 11 builds; the PowerShell CIM query is its documented replacement.
+WIN_MAC_COMMANDS = (
+    ['ipconfig', '/all'],
+    ['getmac', '/fo', 'csv', '/nh'],
+    ['powershell', '-NoProfile', '-NonInteractive', '-Command',
+     'Get-CimInstance Win32_NetworkAdapter | '
+     'Where-Object { $_.MACAddress } | '
+     'ForEach-Object { $_.MACAddress }'],
+)
+
+def win_run(cmd):
+    """Run a Windows console command and return its output as text.
+
+    The output is read as bytes and decoded with the console (OEM) code
+    page, e.g. cp949 on Korean Windows, instead of Python's preferred
+    encoding, so a localized ipconfig cannot raise UnicodeDecodeError.
+    No console window is shown.
+
+    :return: str, '' if the command is missing or fails
+    """
+    kwargs = {}
+    if hasattr(subprocess, 'CREATE_NO_WINDOW'):
+        kwargs['creationflags'] = subprocess.CREATE_NO_WINDOW
+    try:
+        data = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              stdin=subprocess.DEVNULL, timeout=30, **kwargs).stdout
+    except Exception:
+        return ''
+    encodings = []
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        # GetConsoleOutputCP() is 0 when no console is attached (calibre GUI)
+        encodings += ['cp%d' % kernel32.GetConsoleOutputCP(), 'cp%d' % kernel32.GetOEMCP()]
+    except Exception:
+        pass
+    encodings += ['utf-8', 'mbcs']
+    for enc in encodings:
+        try:
+            return data.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode('ascii', errors='replace')
+
+def win_macaddrs():
+    """The MAC addresses reported by the first command in WIN_MAC_COMMANDS
+    that reports any, as upper-case colon-separated strings without duplicates.
+
+    :return: list of str
+    """
+    for cmd in WIN_MAC_COMMANDS:
+        found = []
+        for m in WIN_MAC_RE.finditer(win_run(cmd)):
+            mac = m.group(1).replace('-', ':').upper()
+            if mac not in found:
+                found.append(mac)
+        if found:
+            return found
+    return []
+
+
 class KoboLibrary(object):
     """The Kobo library.
 
@@ -490,19 +557,7 @@ class KoboLibrary(object):
         """The list of all MAC addresses on this machine."""
         macaddrs = []
         if sys.platform.startswith('win'):
-            c = re.compile(r'\s?(' + r'[0-9a-f]{2}[:\-]' * 5 + r'[0-9a-f]{2})(\s|$)', re.IGNORECASE)
-            try: 
-                output = subprocess.Popen('ipconfig /all', shell=True, stdout=subprocess.PIPE, text=True).stdout
-                for line in output:
-                    m = c.search(line)
-                    if m:
-                        macaddrs.append(re.sub("-", ":", m.group(1)).upper())
-            except:
-                output = subprocess.Popen('wmic nic where PhysicalAdapter=True get MACAddress', shell=True, stdout=subprocess.PIPE, text=True).stdout
-                for line in output:
-                    m = c.search(line)
-                    if m:
-                        macaddrs.append(re.sub("-", ":", m.group(1)).upper())
+            macaddrs = win_macaddrs()
         elif sys.platform.startswith('darwin'):
             c = re.compile(r'\s(' + r'[0-9a-f]{2}:' * 5 + r'[0-9a-f]{2})(\s|$)', re.IGNORECASE)
             output = subprocess.check_output('/sbin/ifconfig -a', shell=True, encoding='utf-8')
@@ -698,7 +753,7 @@ def decrypt_book(book, lib):
     print("Converting {0}".format(book.title))
     zin = zipfile.ZipFile(book.filename, "r")
     # make filename out of Unicode alphanumeric and whitespace equivalents from title
-    outname = "{0}.epub".format(re.sub(r'[^\s\w]', '_', book.title, 0, re.UNICODE))
+    outname = "{0}.epub".format(re.sub(r'[^\s\w]', '_', book.title, flags=re.UNICODE))
     if (book.type == 'drm-free'):
         print("DRM-free book, conversion is not needed")
         shutil.copyfile(book.filename, outname)
