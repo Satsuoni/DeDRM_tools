@@ -139,23 +139,10 @@ def choplist(n, seq):
     return
 
 def nunpack(s, default=0):
-    '''Unpacks up to 4 bytes big endian.'''
-    l = len(s)
-    if not l:
+    '''Unpacks big endian integers of any length (Python 2 and 3).'''
+    if not s:
         return default
-    elif l == 1:
-        return ord(s)
-    elif l == 2:
-        return struct.unpack('>H', s)[0]
-    elif l == 3:
-        if sys.version_info[0] == 2:
-            return struct.unpack('>L', '\x00'+s)[0]
-        else: 
-            return struct.unpack('>L', bytes([0]) + s)[0]
-    elif l == 4:
-        return struct.unpack('>L', s)[0]
-    else:
-        return TypeError('invalid length: %d' % l)
+    return int(binascii.hexlify(s), 16)
 
 
 STRICT = 0
