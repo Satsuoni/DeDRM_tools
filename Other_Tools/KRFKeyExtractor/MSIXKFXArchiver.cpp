@@ -36,6 +36,7 @@
 #include "json.hpp"
 #include "plusaes.hpp"
 #include "miniz.h" 
+#include <winternl.h>
 #define POCKETLZMA_LZMA_C_DEFINE
 #include "pocketlzma.hpp"
 #include "dsx_kinf_decrypt.hpp"
@@ -2413,6 +2414,10 @@ struct NewFuncs
     INT_PTR populate_key = 0;
     INT_PTR expand_key = 0;
     INT_PTR fill_whitebox = 0;
+    INT_PTR test_drminitstate = 0;
+    INT_PTR build_secret_map = 0x0;
+    INT_PTR init_6 = 0;
+    INT_PTR n6_open_parse = 0;
     size_t wb_size;
     int wb_offset = 0x1c000;
     int wb_stride = 4096;
@@ -2452,6 +2457,7 @@ struct ExecOffsets
     bool skip_hooks = false;
     bool is_new = false;
     NewFuncs new_approach;
+    std::wstring dll_to_load = L"dsx120.dll";
 };
 key_maps currentKeymaps;
 ExecOffsets curOffs;
@@ -3058,6 +3064,78 @@ ExecOffsets KindleReader1_1_5634()
     ret.is_new = true;
     ret.skip_hooks = true;
     ret.new_approach = noffs;
+    return ret;
+}
+
+ ExecOffsets  KindleReader1_2_4426()
+{
+    ExecOffsets ret;
+    ret.luceneaddr = 0x0;
+    ret.entry = 0x1428e8df0;
+    ret.is_new = true;
+    ret.skip_hooks = true;
+    ret.make_storage = 0x0;// 0x140371580; no patching this time...
+   
+    ret.get_plugin_man = 0x0;
+    ret.load_all = 0x0;
+    ret.get_storage_value = 0x0;
+    ret.deobfuscate_storage = 0x0;
+
+
+    ret.drm_provider = 0x1425abb80;
+    ret.get_factory = 0x1425ab8a0;
+    ret.open_book = 0x1425ab950;
+
+
+    ret.dll_to_load = L"Kindle.exe";
+
+    ret.mbox_size_bare = 0x1d198;
+    //ret.mbox_iv_offset = 0x1d180;
+
+    ret.decr_offset = 0x181e89bf0;
+    ret.mbox_size = 0x1d1c0;//0x1d1ac
+
+    ret.mbox_iv_offset = 0x1d180;
+
+    ret.decr_offset_bare = 0x101d27e0;//0x1802019c0
+    ret.t_bare = 0x182d1a5a0;
+    ret.o_bare = 30;
+
+
+    ret.allemaric_shift = 12;
+
+
+    ret.version = "AMZNKindle.AmazonKindleReadingApp_1.2.4426";
+    ret.vernum = 9;
+
+    NewFuncs noffs{};
+
+
+    // ---- functions (absolute @ base 0x140000000  /  RVA) ----
+    noffs.populate_key = 0x1400e6760;   
+    noffs.fill_whitebox = 0x1401ac8a0;   
+    noffs.expand_key = 0x1401a1f20;  
+    noffs.build_tables = 0x1401abe70;
+    noffs.var_init_1 = 0x1401990f0;  
+    noffs.var_init_0 = 0x1416216e0;            
+    noffs.mutex_insitu = 0x1428e7e00;            
+    noffs.get_configblock = 0x1400b5f00;
+    noffs.get_provider = 0x1400b6040;
+    noffs.get_context = 0x1400ba240;
+    noffs.decrypt_secrets = 0x0;// 0x1400fa6f0;//note - not working on 1.2.4426 exe, since it is inlined
+    noffs.init_drmdata = 0x1401438a0;  
+    noffs.read_voucher = 0x0;// 0x1400ce110;
+    noffs.test_drminitstate = 0x141621770;
+    noffs.wb_size = 0x32238;             
+    noffs.wb_offset = 0x1c000;             
+    noffs.wb_stride = 4096;        
+    noffs.build_secret_map = 0x1400fa6f0;
+    noffs.m_slot = { 0x23, 0x71, 0x80, 0x26, 0x84, 0x8c, 0xc3, 0x33, 0x9d, 0xb0, 0x15, 0x6c, 0xb3, 0x64, 0xb7, 0x4c };
+    noffs.init_6 = 0x1400ba630;
+    noffs.n6_open_parse = 0x1400e9840;
+    ret.new_approach = noffs;
+
+    
     return ret;
 }
 #endif
@@ -3994,41 +4072,8 @@ void CheckRangeStack(INT_PTR start, INT_PTR sz)
         {
             printf("Found caller in range!\n ");
             PrintSimpleCallStack();
-            CONTEXT ctx;
-            if (getContextAtLoc(0x1802d11e5, &ctx) == 1)
-            {
-                printf("Got context, rcx: %llx rdx: %llx rbp: %llx rbpp: %llx \n",ctx.Rcx,ctx.Rdx,ctx.Rbp,**(INT_PTR**)(ctx.Rbp+0x20)-globoffs);
-           }
-            if (getContextAtLoc(0x180176f49, &ctx) == 1)
-            {
-                printf("Got context, rdi: %llx rddi: %p go: %llx \n", ctx.Rdi,(void*)ctx.Rdi, *(INT_PTR*)ctx.Rdi-globoffs);
-                struct Nsdf3DeQ15 {
-                    void* p__vftable;
-                    void* pIonSink;
-                    void* pField10;
-                    std::string voucherId;
-                    enum KeyTypeId keyId;
-                    uint32_t pad;
-                    void* pField40;
-                };
-                Nsdf3DeQ15* me = (Nsdf3DeQ15*)ctx.Rdi;
-                std::cout << me->voucherId << "  " << (int)me->keyId << std::endl;
-                struct Nsdf3DeQ31 {
-                    void* pVtbl;
-                    std::string keyID;
-                    std::string encryptionAlgorithm;
-                    std::string encodingType;
-                    void* pBuffer;
-                    uint32_t dwBufferLength;
-                    uint32_t dwPad074;
-                    void* pField078;
-                    uint8_t* qwField080;
-                };
-                Nsdf3DeQ31* you = (Nsdf3DeQ31*)ctx.R14;
-                std::cout << you->keyID << "  " << (int)you->dwBufferLength << std::endl;
-
-            }
-            
+        
+           
            
             exit(0);
         }
@@ -6175,6 +6220,7 @@ struct DrmProviderCtx {
     void* spPtr;        // +0x18  <- *pSpPair
     void* spCtrl;       // +0x20  <- pSpPair[1]  (atomic incref if != 0)
     void* pIdMap;       // +0x28  <- DrmIdMap*  (NOT scratch)
+    uint64_t q30=0;
 };
 struct Nsdf3DeQ31 {
     void* pVtbl;
@@ -6206,7 +6252,8 @@ typedef void(__fastcall* InstallWhitebox)(void* mem, int keysize, uint8_t* out);
 
 
 
-struct DRMData {
+struct Nsdf3DeQ43 ///DRMData
+{
     void* pVtbl;
     std::string strVoucherId;
     int nField28;
@@ -6232,7 +6279,7 @@ struct DRMData {
     std::shared_ptr<Nsdf3DeQ33> keys;
     void* pField158;
 };
-typedef uint32_t(__fastcall* FnOpenVoucher)(DrmProviderCtx*, const char* path, DRMData* pDrm, void* pSecretMap, StatusCollector* pVpc);        
+typedef uint32_t(__fastcall* FnOpenVoucher)(DrmProviderCtx*, const char* path, Nsdf3DeQ43* pDrm, void* pSecretMap, StatusCollector* pVpc);        
 struct VoucherParseCtx {
     uint64_t qwField_00;
     uint64_t qwField_08;
@@ -6333,7 +6380,10 @@ bool tryDecryptSecret(const std::string& encoded,std::string& outstr)
          }
     }
     }
-    BuildSecretMapFromIds bsm = (BuildSecretMapFromIds)(globoffs + 0x1801e3a10);
+    INT_PTR bsm_addr = curOffs.new_approach.decrypt_secrets;
+    if (!bsm_addr) { std::cout << "decrypt_secrets not pinned for this build" << std::endl; return false; }
+
+    BuildSecretMapFromIds bsm = (BuildSecretMapFromIds)(globoffs + bsm_addr);
     std::map<std::string, std::vector<std::string>> orig, outm;
     std::vector<std::string> secrs;
     StatusCollector ctxm;
@@ -6390,9 +6440,197 @@ bool tryDecryptSecret(const std::string& encoded,std::string& outstr)
     return false;
     //for (auto& vv : kv.second) std::cout << hexStr((uint8_t*)vv.data(), 48) << std::endl;
 }
+struct secblob
+{
+    unsigned char gap[0x40];
+    std::string val;
+};
+struct Nsdf3DeQ6 {
+    struct Nsdf3DeQ6Vtbl* pVtbl; /* DRMSDK::Nsdf3DeQ6::vftable @0x142d857c0 */
+    void * mtx0; /* _Mtx_init_in_situ(this+1,2) in Nsdf3DeQ6_ctor; taken by Nsdf3DeQ6_lockedLookupQ58 */
+    byte gap010[72]; /* not written by Nsdf3DeQ6_ctor - unconfirmed */
+    void* pLookup58; /* zeroed in ctor; returned by Nsdf3DeQ6_lockedLookupQ58 */
+    void* pGuard60; /* zeroed in ctor; checked non-null under mtx0 */
+    std::map<void*,void*> mapA; /* std::map, head node = operator new(0x30) -> value_type 0x10, so the key is NOT a std::string (key+value <= 8+8) */
+    void* mtx1; /* _Mtx_init_in_situ(this+0xf,2) */
+    byte gap080[72]; /* not written by Nsdf3DeQ6_ctor - unconfirmed */
+    std::map<void*, void*> mapB; /* std::map<std::string,T*>: head node = operator new(0x48) = _Tree_node(0x20)+MsvcString key(0x20)+T* value(8). DrmTreeLookup_1400ef170 locks the mutex at +0xD8, does _Lbound with std::less<std::string>, and on a miss writes the object into node+0x40 */
+    void* mtx2; /* _Mtx_init_in_situ(this+0x1b,2); this is the mutex DrmTreeLookup_1400ef170 locks (pMap+0x10) */
+    byte gap0E0[72]; /* not written by Nsdf3DeQ6_ctor - unconfirmed */
+   std::map<std::string,std::vector<secblob>> secretMap; /* std::map<std::string,std::vector<E>>: head node = operator new(0x58). Only writer: Nsdf3DeQ6_setSecretMap_vt48@1400f5030 */
+    char bSecretMapValid; /* gates BuildSecretMapFromIds_1400fa6f0 */
+    byte pad139[7];
+    Nsdf3DeQ43* pVoucherObj; /* consumed and zeroed by the voucher branch */
+    void* p148;
+    void* mtx3; /* _Mtx_init_in_situ(this+0x2a,2) */
+    byte gap158[72]; /* not written by Nsdf3DeQ6_ctor - unconfirmed */
+    std::shared_ptr<void*> spLRUCache; /* std::shared_ptr<yjstl::LRUCache<DRMSDK::Nsdf3DeQ11, std::shared_ptr<DRMSDK::Nsdf3DeQ72>, DRMSDK::PageCacheEntryHash, DRMSDK::PageCacheEntryEqual>> */
+    std::shared_ptr<void*> sp1B0; /* std::shared_ptr - assigned from FUN_141905260(100, ...) */
+    std::shared_ptr<void*> sp1C0; /* std::shared_ptr<yjio::IFileHandleManager> (its _Ref_count vftable is assigned here) */
+    std::shared_ptr<void*> spPair1D0; /* &this->spPair1D0 is the 4th argument of DrmProviderCtx_Init_1400ba240; init via FUN_14014c250(this+0x1d0) */
+    void*  p1E0; /* zeroed in Nsdf3DeQ6_ctor */
+    byte gap1E8[24]; /* not written by Nsdf3DeQ6_ctor - unconfirmed */
+};
+
+// Helper to print ModuleName + 0xOffset (super useful for IDA/Ghidra)
+void PrintModuleAndOffset(DWORD64 addr) {
+    HMODULE hMod = NULL;
+    char modName[MAX_PATH] = "Unknown";
+
+    if (GetModuleHandleExA(
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        (LPCSTR)addr,
+        &hMod)) {
+        GetModuleFileNameA(hMod, modName, sizeof(modName));
+        // Strip path to just the filename
+        char* baseName = strrchr(modName, '\\');
+        baseName = baseName ? baseName + 1 : modName;
+
+        DWORD64 offset = addr - (DWORD64)hMod;
+        printf("0x%p (%s + 0x%llX)", (void*)addr, baseName, offset);
+    }
+    else {
+        printf("0x%p (Unknown Module)", (void*)addr);
+    }
+}
+
+LONG WINAPI ExceptionFilter(EXCEPTION_POINTERS* ep) {
+    EXCEPTION_RECORD* er = ep->ExceptionRecord;
+
+    // Make a copy of the context because StackWalk64 modifies it as it walks
+    CONTEXT ctx = *ep->ContextRecord;
+
+    printf("\n=== EXCEPTION 0x%08X ===\n", er->ExceptionCode);
+    printf("Crash Location: ");
+    PrintModuleAndOffset((DWORD64)er->ExceptionAddress);
+    printf("\n");
+
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2) {
+        const char* op = (er->ExceptionInformation[0] == 0) ? "reading" :
+            (er->ExceptionInformation[0] == 1) ? "writing" : "executing";
+        printf("Access Violation %s 0x%p\n", op, (void*)er->ExceptionInformation[1]);
+    }
+
+    // Initialize DbgHelp for symbol resolution (if PDBs exist) and stack walking
+    HANDLE process = GetCurrentProcess();
+    HANDLE thread = GetCurrentThread();
+    //SymInitialize(process, NULL, TRUE);
+
+    STACKFRAME64 frame = { 0 };
+    DWORD machineType;
+
+#ifdef _WIN64
+    machineType = IMAGE_FILE_MACHINE_AMD64;
+    frame.AddrPC.Offset = ctx.Rip;
+    frame.AddrFrame.Offset = ctx.Rbp;
+    frame.AddrStack.Offset = ctx.Rsp;
+#else
+    machineType = IMAGE_FILE_MACHINE_I386;
+    frame.AddrPC.Offset = ctx.Eip;
+    frame.AddrFrame.Offset = ctx.Ebp;
+    frame.AddrStack.Offset = ctx.Esp;
+#endif
+    frame.AddrPC.Mode = AddrModeFlat;
+    frame.AddrFrame.Mode = AddrModeFlat;
+    frame.AddrStack.Mode = AddrModeFlat;
+
+    printf("\n--- Call Stack ---\n");
+    int frameNum = 0;
+    while (StackWalk64(
+        machineType,
+        process,
+        thread,
+        &frame,
+        &ctx,
+        NULL,
+        SymFunctionTableAccess64,
+        SymGetModuleBase64,
+        NULL))
+    {
+        if (frame.AddrPC.Offset == 0) break;
+
+        printf("[%02d] ", frameNum++);
+        PrintModuleAndOffset(frame.AddrPC.Offset);
+
+        // Optional: Try to resolve function name if PDB or exports exist
+        char symbolBuffer[sizeof(SYMBOL_INFO) + MAX_SYM_NAME * sizeof(TCHAR)];
+        PSYMBOL_INFO symbol = (PSYMBOL_INFO)symbolBuffer;
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = MAX_SYM_NAME;
+
+        DWORD64 displacement = 0;
+        if (SymFromAddr(process, frame.AddrPC.Offset, &displacement, symbol)) {
+            printf(" -> %s + 0x%llX", symbol->Name, displacement);
+        }
+        printf("\n");
+
+        if (frameNum > 32) break; // Prevent infinite loops on corrupted stacks
+    }
+
+    SymCleanup(process);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+void ForceExit(UINT exitCode)
+{
+    fflush(stdout); // Ensure your crash logs are written to disk/console first
+    fflush(stderr);
+
+    TerminateProcess(GetCurrentProcess(), exitCode);
+}
+void helpinit6(void* m)
+{
+    __try {
+        ((FnCtorQ43)OFF(curOffs.new_approach.init_6))(m);
+    }
+    __except (ExceptionFilter(GetExceptionInformation())) {
+
+        printf("Exception caught! Code: 0x%08X  %p\n", GetExceptionCode(), OFF(0x1400ba630));
+        PrintSimpleCallStack();
+        ForceExit(1);
+    }
+}
+struct DrmLockRecord {              // arg5 of OpenAndParseVoucher
+    uint64_t q0;                    // +0x00
+    int32_t  flag08;                // +0x08  module writes 1
+    int32_t  flag0C;                // +0x0C  module writes 1
+    int32_t  val10;                 // +0x10
+    int32_t  val14;                 // +0x14
+    std::vector<uint32_t> vec;      // +0x18 {begin,end,cap}
+};
+void helpinit2(void* pCtx, const char* pVoucherPath, Nsdf3DeQ43* pDrmDataOut, void* pSecretMap, DrmLockRecord* drmlock)
+{
+    typedef unsigned int(__thiscall* OpenAndParseVoucher) (void* pCtx, const char* pVoucherPath, Nsdf3DeQ43* pDrmDataOut,void* pSecretMap, DrmLockRecord* drmlock);
+
+    __try {
+      
+        unsigned  int vparse = ((OpenAndParseVoucher)OFF(curOffs.new_approach.n6_open_parse))(pCtx, pVoucherPath, pDrmDataOut, pSecretMap, drmlock);
+        printf("id=%s alg=%s drmTypeId=%u iv=%p/%d mac=%p/%d locks=%zu\n",
+            pDrmDataOut->strVoucherId.c_str(), pDrmDataOut->strEncAlgorithm.c_str(),
+            pDrmDataOut->dwDrmTypeId, pDrmDataOut->pIv, pDrmDataOut->nIvLen,
+            pDrmDataOut->pMac, pDrmDataOut->nMacLen, pDrmDataOut->lockParameters.size());
+      
+    }
+    __except (ExceptionFilter(GetExceptionInformation())) {
+
+        printf("Exception caught in 2! Code: 0x%08X \n", GetExceptionCode());
+        PrintSimpleCallStack();
+        ForceExit(1);
+    }
+}
+
+
+static void HeapCheck(const char* where) 
+{
+    if (!HeapValidate(GetProcessHeap(), 0, nullptr)) {
+        printf("HEAP CORRUPT after: %s\n", where); fflush(stdout);
+        ForceExit(0x77);
+    }
+}                                      
+
+
 bool newApproach(const std::string& serial, const std::string& secret, DrmParameters* params, std::vector<std::vector<uint8_t>>&keyz)
 {
-   
+    
     if (!curOffs.is_new)
     {
         printf("New approach needs to be set\n");
@@ -6406,24 +6644,35 @@ bool newApproach(const std::string& serial, const std::string& secret, DrmParame
 
     }
     NewFuncs nof = curOffs.new_approach;
-    if (nof.build_tables==0)
+    if (nof.build_tables==0&& nof.var_init_0==0)
     {
         printf("New approach tables, etc need to be set\n");
         return false;
     }
     //  PopulateNsdf3DeQ31KeyRecord_1801779b0(param_1,record); -we need a param_1 which is Nsdf3DeQ15
     //BuildWhiteboxCommandTables_1802092e0 WB_KEY_TYPE_88	136	
-    ((FnVarGlobalInit)OFF(nof.build_tables))();
+    bool drmInited = false;
+    if (nof.test_drminitstate != 0)
+    {
+        typedef bool(__stdcall* tstdrm)(void); 
+        drmInited=((tstdrm)OFF(nof.test_drminitstate))();
+        printf("Drm init flag: %d\n", drmInited);
+    }
+    if(!drmInited)
+    {
+   // ((FnVarGlobalInit)OFF(nof.build_tables))();  apparently useless?
+    //exit(0);
     ((FnVarGlobalInit)OFF(nof.var_init_0))();
-    ((FnVarGlobalInit)OFF(nof.var_init_1))();
 
+    }
+   // HeapCheck("post var_init_0");
+    ((FnVarGlobalInit)OFF(nof.var_init_1))();
     StatusCollector ctxm;
     memset(&ctxm, 0, sizeof(StatusCollector));
     std::map<std::string, std::vector<std::string>> credentials;
     credentials["CLIENT_ID"].push_back(serial);
     credentials["ACCOUNT_SECRET"].push_back(secret);
-   // void* raw = ::operator new(0x160);
-   // void* drm = ((FnCtorQ43)OFF(0x1801c0740))(raw);
+
     alignas(16) uint64_t lockblk[12] = {};
     ((FnMtxInitInSitu)OFF(nof.mutex_insitu))(lockblk + 1, 2);
 
@@ -6434,22 +6683,87 @@ bool newApproach(const std::string& serial, const std::string& secret, DrmParame
     if (!provider) { printf("provider still null - bootstrap failed! \n"); return false; };
     ((FnCtxCtor)OFF(nof.get_context))(&ctx, provider, ((FnGetConfigBlock)OFF(nof.get_configblock))(), lockblk, spPair);
     uint8_t* wb = (uint8_t*)malloc(nof.wb_size);
+    //typedef void* (__fastcall* FnCtorQ43)(void* self);
+  
     keyz.clear();
     for(auto& vouch:params->vouchers)
     {
     printf("Reading: %s\n", (*params->vouchers.begin()).u8string().c_str());
-    DRMData voucher;
-    ((FnCtorQ43)OFF(nof.init_drmdata))(&voucher); //initialize
-    uint32_t st = ((FnOpenVoucher)OFF(nof.read_voucher))(&ctx, (*params->vouchers.begin()).u8string().c_str(), &voucher, &credentials, &ctxm);
+    printf("%zu  globoffs: %p\n", sizeof(Nsdf3DeQ6),OFF(0));
+    void* mal6 = nullptr;
+    
+      //ypedef unsigned int(__thiscall* OpenAndParseVoucher) (void* pCtx, const char* pVoucherPath, Nsdf3DeQ43* pDrmDataOut, std::map<std::string, std::vector<std::string>>* pSecretMap);
+
+   //1400e9840
+
+   // unsigned  int vparse=((parsevch)(openvouch))(mal6,"blevanski");// (*params->vouchers.begin()).u8string().c_str()
+   // printf("Done openvch with %d %p \n",vparse, m6->pVoucherObj);
+        // credentials
+   
+    //ForceExit(0);
+   // Nsdf3DeQ43 voucher;
+    void* rawNsdf3DeQ43 = ::operator new(0x160);
+    Nsdf3DeQ43* voucher = (Nsdf3DeQ43*)((FnCtorQ43)OFF(nof.init_drmdata))(rawNsdf3DeQ43);
+       // ((FnCtorQ43)OFF(nof.init_drmdata))(&voucher); //initialize
+      ;
+     //
+        
+
+        uint32_t st = 0;
+        if(nof.read_voucher!=0)
+        {
+          st=((FnOpenVoucher)OFF(nof.read_voucher))(&ctx, vouch.u8string().c_str(), voucher, &credentials, &ctxm);
+        }
+        else
+        {
+            mal6 = ::operator new(sizeof(Nsdf3DeQ6));
+            helpinit6(mal6);
+            //HeapCheck("post helpinit6");
+            INT_PTR setmap = ((INT_PTR**)mal6)[0][9];
+            INT_PTR openvouch = ((INT_PTR**)mal6)[0][7];
+            printf("Setmap is %p, openvouch %p\n", (void*)(setmap - globoffs), (void*)(openvouch - globoffs));
+            typedef void(__thiscall* setdrmap)(void* self, std::map<std::string, std::vector<std::string>>* mp);
+            typedef unsigned int(__thiscall* parsevch)(void* self, const char* mp);
+
+            Nsdf3DeQ6* m6 = (Nsdf3DeQ6*)mal6;
+            ((setdrmap)(setmap))(mal6, &credentials);
+           // HeapCheck("post setmap");
+           // struct SecretVec { void* data; size_t count; size_t cap; };   // 0x18
+        //  std::map<std::string, SecretVec> smap;
+
+            struct { void* head; size_t size; } smap{ nullptr, 0 }; //this do be leaking. it is an std::map,definitely, but any attempts to assign it so far led to crashes. 
+          
+            typedef unsigned int(__thiscall* FnBuildSecretMap)(void* self, void* mp);
+            ((FnBuildSecretMap)OFF(nof.build_secret_map))(mal6, &smap);
+            DrmLockRecord rec{};
+            helpinit2(&ctx, vouch.u8string().c_str(), voucher, &smap,&rec);
+           // HeapCheck("post vouch open");
+          /*  for (auto& kv : smap)
+            {
+                std::cout << kv.first <<" "<< kv.second.count << std::endl;
+                std::cout << hexStr((uint8_t*)kv.second.data,0x20) << std::endl;
+                printf("%p\n", *(uint8_t**)kv.second.data);
+                std::cout << hexStr(*(uint8_t**)kv.second.data, 0x20) << std::endl;
+            }*/
+           /* for (auto& kv : m6->secretMap)
+            {
+                std::cout << kv.first << " : " << kv.second.size() << std::endl;
+                for (auto& v : kv.second)
+                {
+                    std::cout << v.val << std::endl;
+                }
+           }*/
+           // ForceExit(0);
+        }
     printf("Read\n");
     printf("Status = %u\n", st);
-    printf("DRM ID type: %x\n", voucher.dwDrmTypeId);
+    printf("DRM ID type: %x\n", voucher->dwDrmTypeId);
 
 
-
-    for (auto& key : voucher.keys->entries)
+    if (st != 0 || !voucher->keys) { printf("voucher parse failed %u, continuing... \n", st); continue; }
+    for (auto& key : voucher->keys->entries)
     {
-        std::cout << key->keyID << " " << key->encryptionAlgorithm << " " << key->encodingType << std::endl;
+        std::cout << key->keyID << " " << key->encryptionAlgorithm << " " << key->encodingType << " " <<key->dwBufferLength<<std::endl;
         if (key->encryptionAlgorithm == "AES")
         {
             if (key->dwBufferLength == 16) //nice
@@ -6463,10 +6777,12 @@ bool newApproach(const std::string& serial, const std::string& secret, DrmParame
                 continue;
             }
             Nsdf3DeQ15 keybnd;
+            memset(&keybnd, 0, sizeof(Nsdf3DeQ15));
             keybnd.pField40 = &ctxm;
-            keybnd.keyId = voucher.dwDrmTypeId;
-            keybnd.voucherId = voucher.strVoucherId;
+            keybnd.keyId = voucher->dwDrmTypeId;
+            keybnd.voucherId = voucher->strVoucherId;
             uint32_t res = ((PopKey)OFF(nof.populate_key))(&keybnd, key.get());
+            printf("Populate res: %d\n",res);
             if (res != 0 || key->qwField080==nullptr)
             {
                 printf("Could not populate key with result: %u\n",res);
@@ -6486,6 +6802,8 @@ bool newApproach(const std::string& serial, const std::string& secret, DrmParame
             std::vector<uint8_t> keyrec(16, 0);
             for (int i = 0; i < 16; i++) keyrec[(i * 5) % 16] = readout[(i * 5) % 16] ^ nof.m_slot[i];
             keyz.push_back(keyrec);
+            //std::cout << hexStr(&remap[0], remap.size()) << std::endl;
+            //std::cout << hexStr(&nof.m_slot[0], nof.m_slot.size()) << std::endl;
             if (remap != nof.m_slot)
             {
                 for (int i = 0; i < 16; i++) keyrec[(i * 5) % 16] = readout[(i * 5) % 16] ^ remap[i];
@@ -6496,7 +6814,23 @@ bool newApproach(const std::string& serial, const std::string& secret, DrmParame
         }
 
     }
-  
+    for (auto& k : keyz)
+    {
+        std::cout << hexStr(&k[0], k.size()) << std::endl;
+    }
+   // ForceExit(0);
+    typedef void(__thiscall* FnDelDtorQ43)(void* self, unsigned int flags);
+    ((FnDelDtorQ43)((INT_PTR**)voucher)[0][0])(voucher, 0);
+    ::operator delete(voucher);
+    if(mal6!=nullptr)
+    {
+    typedef void(__thiscall* FnDelDtor)(void* self, unsigned int flags);
+    ((FnDelDtor)((INT_PTR**)mal6)[0][0])(mal6, 0);   
+    ::operator delete(mal6);
+    //HeapCheck("post destr");
+    mal6 = nullptr;
+    }
+
     }
     free(wb);
     std::vector<fs::path> potential_ions;
@@ -6534,6 +6868,20 @@ bool newApproach(const std::string& serial, const std::string& secret, DrmParame
     return true;
 }
 
+bool newApproachExc(const std::string& serial, const std::string& secret, DrmParameters* params, std::vector<std::vector<uint8_t>>& keyz)
+{
+    __try {
+        return  newApproach(serial, secret, params, keyz);
+    }
+    __except (ExceptionFilter(GetExceptionInformation())) {
+
+        printf("Exception/global caught in 2! Code: 0x%08X \n", GetExceptionCode());
+        PrintSimpleCallStack();
+        ForceExit(1);
+    }
+}
+
+
 //ok so open and parse voucher only triggers when secret is encrypted? checking. 
 
 int  tryOpeningBook(KrfAccessFunctions* ctx, const std::string& serial, const std::string& secret, DrmParameters* params, KeyData* out)
@@ -6541,7 +6889,7 @@ int  tryOpeningBook(KrfAccessFunctions* ctx, const std::string& serial, const st
     if (curOffs.is_new)
     {
         std::vector < std::vector<uint8_t>> keyz;
-        if (newApproach(serial, secret, params, keyz))
+        if (newApproachExc(serial, secret, params, keyz))
         {
             printf("Used new approach, got %zu keys?\n",keyz.size());
             for (auto& key : keyz) out->keys_128.insert(hexStr(&key[0],key.size()));
@@ -6657,7 +7005,9 @@ void accumulateOldSecrets(KrfAccessFunctions* ctx, const std::string& serial, st
         std::list<std::string> secrets;
         secrets.push_back(secret);
         ctx->DrmDataProvider((void*)sub, serial, secrets,cvouchers);
+        //printf("Got drm %p\n",sub);
         void* bookFactory = ctx->GetBookFactory();
+        //printf("Got factory %p\n", bookFactory);
         std::shared_ptr<void*> rebook;
         krfErr err;
         err.code = 0;
@@ -7499,7 +7849,7 @@ void degenerateCopyFile(const fs::path& f1, const fs::path& f2)
    // std::cout << "File size  " << vc.size()<< std::endl;
     writeFileBasic(f2, vc);
 }
-void degenerateCopyNeededFiles(const fs::path& from, const std::vector<std::string>& files, const fs::path& to)
+void degenerateCopyNeededFiles(const fs::path& from, const std::vector<std::string>& files, const fs::path& to,bool skipExisting=true)
 {
     fs::create_directories(to);
     for (auto fl : files)
@@ -7509,6 +7859,7 @@ void degenerateCopyNeededFiles(const fs::path& from, const std::vector<std::stri
          //   std::cout << "File " << fl << " does not exist, skipping?" << std::endl;
         //    continue;
         //}
+        if (skipExisting && fs::exists(to / fs::path(fl))) continue;
         degenerateCopyFile(from/fs::path(fl),to/fs::path(fl));
     }
 }
@@ -7524,7 +7875,7 @@ std::vector<fs::path> find_valid_subfolders(const fs::path& dir_path)
     // directory_iterator loops through the top level only (non-recursive)
     for (const auto& entry : fs::directory_iterator(dir_path)) {
         if (entry.is_directory()) {
-            if (fs::exists(entry.path()/L"KatxopoApp"/L"dsx120.dll"))
+            if (fs::exists(entry.path()/L"KatxopoApp"/L"dsx120.dll")|| fs::exists(entry.path() / L"KatxopoApp" / L"Kindle.exe"))
             {
                 subfolders.push_back(entry.path());
             }
@@ -7534,13 +7885,2008 @@ std::vector<fs::path> find_valid_subfolders(const fs::path& dir_path)
 
     return subfolders;
 }
+typedef void (WINAPI* PTLSCB)(HMODULE, DWORD, void*);
+
+void RunTlsCallbacks(HMODULE base)
+{
+    auto nt = (PIMAGE_NT_HEADERS64)((BYTE*)base + ((PIMAGE_DOS_HEADER)base)->e_lfanew);
+    auto& dd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];   // index 9
+    if (!dd.VirtualAddress) return;
+
+    auto tls = (PIMAGE_TLS_DIRECTORY64)((BYTE*)base + dd.VirtualAddress);
+
+    // AddressOfCallBacks is an ABSOLUTE VA, not an RVA.
+    // LoadLibrary applies the base-relocation fixup for it, so it is already
+    // correct. If you ever hand-map the file, rebase it yourself.
+    auto p = (PTLSCB*)tls->AddressOfCallBacks;
+    if (!p) return;
+    for (; *p; ++p)
+        __try { (*p)(base, DLL_PROCESS_ATTACH, nullptr); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { printf("TLS cb %p failed\n", (void*)*p); }
+}
+// -------------------------- LOAD EXE.h 
+// 
+#pragma once
+// =============================================================================
+//  LoadExe.h  -  load an .exe (or .dll) as if it were a DLL, with working
+//                imports, TLS callbacks and CRT static initializers.
+//
+//  Goal: `LeLoad(L"dsx120.dll", ...)` or `LeLoad(L"Kindle.exe", ...)` returns
+//  the same kind of HMODULE you would get from LoadLibrary(), but for an .exe
+//  the things LoadLibrary does NOT do for you are done explicitly:
+//
+//      1. resolve the import address table   (LoadLibrary does this, but binds
+//         against whatever is already loaded in your process - see LEF_ flags)
+//      2. run the TLS callbacks              (never run for a LoadLibrary'd exe)
+//      3. run _initterm / _initterm_e        (never run - they live in the CRT
+//         startup, which is only reached through the entry point)
+//      4. per-thread TLS notification        (the OS will not do this for
+//         threads of YOUR process - call LeThreadAttach() on each one)
+//
+//  Bitness: a process can only run images of its own bitness. This code
+//  compiles for Win32 and x64 unchanged; LeDescribe() inspects either, but
+//  LeLoad() fails with a clear message on a host/target bitness mismatch.
+//
+//  Nothing in here is specific to any particular target image: the CRT init
+//  arrays are located from the image itself, not from hard-coded offsets.
+//
+//  Build (MSVC, the intended compiler):
+//      cl /EHsc /W4 /nologo /DLE_DEMO_MAIN LoadExe.cpp     -> LoadExe.exe
+//      (x64 native toolchain for x64 targets, x86 native toolchain for x86)
+//  Linker: no special options. Needs only kernel32.
+// =============================================================================
+
+
+// ---------------------------------------------------------------------------
+//  Options
+// ---------------------------------------------------------------------------
+#define LEF_NONE                  0x0000u
+// Import handling
+#define LEF_NO_RESOLVE_IMPORTS    0x0001u  // map only; leave the IAT alone
+#define LEF_NO_DELAY_IMPORTS      0x0004u  // skip IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT
+// Phases
+#define LEF_NO_TLS                0x0008u
+#define LEF_NO_INITTERM           0x0010u
+// Behaviour
+#define LEF_VERBOSE               0x0020u
+#define LEF_INIT_ABORT_ON_FAIL    0x0040u  // default: a throwing initializer is reported and skipped
+#define LEF_INIT_RANGE_ONLY       0x0080u  // only run initializers inside [initRangeLo, initRangeHi)
+#define LEF_FORCE_MANUAL          0x0100u  // do the manual path even if the file has the DLL bit set
+// Never pass DONT_RESOLVE_DLL_REFERENCES. That flag makes the loader map the
+// image WITHOUT running its DllMain, WITHOUT resolving its imports and WITHOUT
+// consuming its TLS. The module is then resident and refcounted, so a later
+// LoadLibrary of the same file does NOT run its DllMain either - its CRT is
+// left uninitialised forever. Anything that later binds against it and calls
+// in (e.g. Qt5Gui's static initializers calling into Qt5Core, which then does a
+// `new`) faults inside ucrtbase/ntdll. Use this if you intend to call into the
+// image, not just inspect it.
+#define LEF_NO_DONT_RESOLVE       0x0200u
+// exe -> temp .dll shim (see LeConvertExeToDll / LeLoad step 1b). An .exe mapped
+// by LoadLibraryEx never gets a TLS block, because the loader only runs
+// LdrpHandleTlsData for images carrying IMAGE_FILE_DLL. Without that block every
+// MSVC function-local static reads a zero guard slot instead of the .tls
+// template's 0x80000000 and returns its uninitialised global.
+#define LEF_NO_DLL_SHIM           0x0400u  // never convert; use the old manual exe path
+#define LEF_KEEP_DLL_SHIM         0x0800u  // leave the temp .dll on disk after loading
+#define LEF_KEEP_PATCHES          0x1000u  // leave the shim's edits applied in memory
+                                           // (default: undo them after the load so
+                                           //  self-integrity checks see a pristine image)
+
+// ---------------------------------------------------------------------------
+//  Hook points - optional, never forced
+// ---------------------------------------------------------------------------
+
+// Called for every import after it has been resolved.
+//   return non-NULL  -> that address is written into the IAT instead (a hook)
+//   return NULL      -> keep the resolved address
+// `sym` is NULL for ordinal imports.
+typedef FARPROC(CALLBACK* LE_IMPORT_FILTER)(void* ctx, const char* dllName,
+    const char* symName, FARPROC resolved);
+
+// Called for every CRT initializer before it is run.
+//   return 0  -> run it
+//   return !=0 -> skip it
+typedef int (CALLBACK* LE_INIT_FILTER)(void* ctx, uintptr_t addr);
+
+struct LeOptions {
+    DWORD   flags = LEF_NONE;
+    void* cbCtx = nullptr;
+    LE_IMPORT_FILTER importFilter = nullptr;
+    LE_INIT_FILTER   initFilter = nullptr;
+    // Restrict which initializers run when LEF_INIT_RANGE_ONLY is set.
+    // 0 / 0 means "no range" (run everything).
+    uintptr_t initRangeLo = 0;
+    uintptr_t initRangeHi = 0;
+    // Directory to search for the target's dependencies. Defaults to the
+    // directory containing the target image.
+    std::wstring depDir;
+    // Extra absolute paths to LoadLibrary before resolving (pre-seed a DLL).
+    std::vector<std::wstring> preload;
+};
+
+// ---------------------------------------------------------------------------
+//  Result
+// ---------------------------------------------------------------------------
+// One in-memory byte edit made on behalf of the exe->dll shim, recorded so it
+// can be undone (LeUnpatchImage) and re-applied (LeRepatchImage).
+struct LePatchRec {
+    uintptr_t addr = 0;
+    int       len = 0;
+    bool      header = false;   // the file-header DLL bit
+    BYTE      orig[8] = {};
+    BYTE      patched[8] = {};
+};
+
+struct LeImage {
+    HMODULE   hModule = nullptr;
+    uintptr_t base = 0;
+    uint32_t  sizeOfImage = 0;
+    uint16_t  machine = 0;
+    bool      isDll = false;
+    bool      is32 = false;   // target bitness
+    bool      is64 = false;
+    uintptr_t entryPoint = 0;       // RVA-resolved; NOT called by this loader
+
+    // CRT init arrays, discovered from the image (0 if not found)
+    uintptr_t inittermFirst = 0, inittermLast = 0;   // _initterm   (.CRT$XIA..XIZ)
+    uintptr_t inittermEFirst = 0, inittermELast = 0; // _initterm_e (.CRT$XCA..XCZ)
+    bool      initArraysFound = false;
+
+    std::vector<uintptr_t> tlsCallbacks;
+
+    // Which LoadLibraryExW flags actually took effect. If
+    // DONT_RESOLVE_DLL_REFERENCES is in here, the image's DllMain, imports and
+    // TLS were skipped - see LEF_NO_DONT_RESOLVE.
+    DWORD   loadFlagsUsed = 0;
+
+    // stats
+    size_t importsResolved = 0, importsHooked = 0, importsFailed = 0;
+    size_t delayImportsResolved = 0;
+    size_t initRun = 0, initSkipped = 0, initFailed = 0;
+    size_t initERun = 0, initEFailed = 0;
+    size_t tlsRun = 0;
+
+    std::wstring imagePath;
+    std::string  error;
+
+    // exe -> temp .dll shim. `shimPath` sits in the SAME directory as the exe on
+    // purpose: LOAD_WITH_ALTERED_SEARCH_PATH makes the loader search the module's
+    // own folder first, so a shim elsewhere would bind different copies of its
+    // dependencies. It is deleted once the image is mapped (Windows allows
+    // deleting a mapped file - it goes away when the section closes).
+    std::wstring         shimPath;
+    bool                 shimApplied = false;
+    bool                 shimLive = true;   // are the shim edits currently in memory?
+    std::vector<LePatchRec> shimPatches;
+
+    bool valid() const { return hModule != nullptr; }
+};
+
+// ---------------------------------------------------------------------------
+//  API
+// ---------------------------------------------------------------------------
+
+// Inspect a PE file without loading it. Works for both 32- and 64-bit files
+// regardless of the host bitness. Fills the header-derived fields of `out`
+// (base/size/machine/entry/init arrays/TLS callbacks are RVAs here).
+bool LeDescribe(const wchar_t* path, LeImage* out, std::string* err = nullptr);
+
+// True if this process is 64-bit.
+bool LeHostIs64();
+
+// Load + fix up + initialise. On failure returns false and fills out->error.
+// `out->hModule` is a normal HMODULE: pass it to GetProcAddress as usual.
+bool LeLoad(const wchar_t* path, LeImage* out, const LeOptions* opt = nullptr);
+
+// Release. Frees the module (its CRT initializers' atexit handlers are not run).
+void LeUnload(LeImage* img);
+
+// Individual phases, exposed so you can order them yourself.
+bool LeResolveImports(LeImage* img, const LeOptions* opt);
+bool LeFindInitArrays(LeImage* img);
+bool LeRunTlsCallbacks(LeImage* img, DWORD reason, size_t* ranOut = nullptr);
+bool LeRunInitterm(LeImage* img, const LeOptions* opt);
+
+// Per-thread notification. The OS does NOT call the target's TLS callbacks for
+// threads belonging to your process. Call LeThreadAttach() on every thread that
+// will execute code inside the loaded image, and LeThreadDetach() on the way out.
+bool LeThreadAttach(LeImage* img);
+bool LeThreadDetach(LeImage* img);
+
+// ---------------------------------------------------------------------------
+//  exe -> loadable DLL
+//
+//  LeConvertExeToDll() writes a copy of `inPath` with IMAGE_FILE_DLL set and
+//  the entry point neutralised, so LoadLibraryExW() gives you a real DLL:
+//  the loader then runs LdrpHandleTlsData (assigns _tls_index and copies the
+//  image's .tls template into a per-thread TLS block - without that block every
+//  MSVC function-local static silently returns NULL) and fires the TLS
+//  callbacks on process AND thread attach for you.
+//
+//  Preferred entry-point handling: instead of `mov eax,1; ret` (which also
+//  throws away _initterm_e/_initterm, i.e. every C++ global constructor), the
+//  CRT startup is edited so it returns TRUE right after _initterm and before
+//  invoke_main()/WinMain. `infoOut` reports what was found; `infoOut->found`
+//  tells you whether that patch applied or the crude entry-point stub was used.
+//
+//  After loading the result, LeLoad sees the DLL bit and correctly assumes the
+//  image's own CRT startup ran the initializers - which it now does.
+// ---------------------------------------------------------------------------
+struct LeCrtInitPatch {
+    bool     found = false;
+    uint32_t rvaCallInittermE = 0, rvaCallInitterm = 0;   // the 5-byte CALL sites
+    uint32_t rvaArrayFirstE = 0, rvaArrayLastE = 0;       // .CRT$XCA .. .CRT$XCZ
+    uint32_t rvaArrayFirst = 0, rvaArrayLast = 0;       // .CRT$XIA .. .CRT$XIZ
+    uint32_t rvaReturnBlock = 0;                          // MOV EAX,imm32 ; JMP rel32
+    uint32_t rvaJump = 0;                          // EB rel8 / E9 rel32 after _initterm
+    int      jumpLen = 0;
+    // Exact before/after bytes, so a caller can undo and redo the edits.
+    BYTE     origReturnImm[4] = {};                       // imm32 at rvaReturnBlock+1
+    BYTE     newReturnImm[4] = {};
+    BYTE     origJump[5] = {};
+    BYTE     newJump[5] = {};
+    uint16_t origChars = 0, newChars = 0;                 // file-header characteristics
+    bool     codePatched = false;                          // the two startup edits were applied
+    bool     epStubbed = false;                          // entry point was replaced instead
+    uint32_t rvaEp = 0;
+    BYTE     origEp[6] = {}, newEp[6] = {};
+};
+
+bool LeConvertExeToDll(const wchar_t* inPath, const wchar_t* outPath,
+    LeCrtInitPatch* infoOut = nullptr, std::string* errOut = nullptr);
+
+// Undo / redo the shim's edits in the MAPPED image. LeLoad does this for you:
+// once the loader has consumed the DLL bit and the patched startup has run, the
+// image is restored to being byte-identical to the original .exe, so a
+// self-integrity check over the headers or over .text sees nothing. `includeCode`
+// also restores the two startup edits; without it only the header bit is undone
+// (safer if the image may be detached later, since the original startup would
+// then fall through into WinMain). LeUnload re-applies everything before
+// FreeLibrary for that reason.
+bool LeUnpatchImage(LeImage* img, bool includeCode = true);
+bool LeRepatchImage(LeImage* img);
+
+// Convenience: GetProcAddress with a diagnostic.
+FARPROC LeGetProcAddress(LeImage* img, const char* name);
+
+// ---------------------------------------------------------------------------
+//  Hooking helpers - enumerate and patch the IAT after the fact, so hooking
+//  stays opt-in. LeOptions::importFilter is the eager form; these are the lazy
+//  form (useful when the hook target is only known later).
+// ---------------------------------------------------------------------------
+struct LeImportInfo {
+    std::string dll;
+    std::string sym;        // empty for ordinal imports
+    uintptr_t   iatSlot;    // address of the pointer to overwrite
+    bool        byOrdinal;
+    unsigned short ordinal;
+    bool        delayLoad;  // lives in a delay-load IAT
+};
+
+// List every import slot in the image (resolved or not).
+bool LeEnumImports(LeImage* img, std::vector<LeImportInfo>* out, bool includeDelay = true);
+
+// Find one slot by dll+symbol name. `dll` may be "*" to match any module.
+bool LeFindIatSlot(LeImage* img, const char* dll, const char* sym, LeImportInfo* out);
+
+// Overwrite one IAT slot (does the VirtualProtect dance). `oldFn` receives the
+// previous value so you can chain to the original implementation.
+bool LePatchIat(LeImage* img, uintptr_t iatSlot, void* newFn, void** oldFn = nullptr);
+
+// Convenience: resolve + patch in one step. `dll`/`sym` identify the import.
+bool LeHookImport(LeImage* img, const char* dll, const char* sym, void* newFn, void** oldFn = nullptr);
+
+// Human-readable dump of what was found/done (used when LEF_VERBOSE is set).
+std::string LeSummary(const LeImage& img);
+
+///////////////// END LOAD.exe.h
+
+// -------------------------- LOAD EXE.cpp 
+// 
+#ifndef UNICODE
+#define UNICODE
+#endif
+#define WIN32_LEAN_AND_MEAN
+
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4201 4200 4267 4100 4189 4505)  // nameless struct/union, zero-sized array,
+                                                          // size_t->DWORD, unused locals/statics
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#include <cctype>
+#include <fstream>
+
+#ifndef ARRAYSIZE
+#define ARRAYSIZE(a) (sizeof(a) / sizeof((a)[0]))
+#endif
+
+// ---------------------------------------------------------------------------
+//  Small utilities
+// ---------------------------------------------------------------------------
+static std::string leErr(DWORD e)
+{
+    char* msg = nullptr;
+    std::string s = "win32 error " + std::to_string(e);
+    if (FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+        FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e, 0,
+        (LPSTR)&msg, 0, nullptr) && msg) {
+        while (*msg && (unsigned char)*msg <= 32) ++msg;
+        size_t n = strlen(msg);
+        while (n && (unsigned char)msg[n - 1] <= 32) msg[--n] = 0;
+        s = msg;
+        LocalFree(msg);
+    }
+    return s;
+}
+
+static std::string leU8(const std::wstring& w)
+{
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s((size_t)n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
+    return s;
+}
+
+static std::wstring leParentDir(const std::wstring& path)
+{
+    size_t p = path.find_last_of(L"\\/");
+    return p == std::wstring::npos ? std::wstring(L".") : path.substr(0, p);
+}
+
+static bool leNameIEquals(const char* a, const char* b)
+{
+    if (!a || !b) return false;
+    while (*a && *b) { if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false; ++a; ++b; }
+    return *a == 0 && *b == 0;
+}
+
+// leLoadDep lives further down, next to leReadMem/leReadStr, which it needs.
+
+
+// ---------------------------------------------------------------------------
+//  Bitness-generic PE header parsing (a 32-bit host can read a 64-bit file
+//  and vice versa - only *mapping* requires matching bitness).
+// ---------------------------------------------------------------------------
+struct LeNt {
+    uint16_t magic = 0;
+    uint16_t machine = 0;
+    uint16_t nSections = 0;
+    uint16_t sizeOfOpt = 0;
+    uint16_t characteristics = 0;
+    uint32_t entryRva = 0;
+    uint32_t sizeOfImage = 0;
+    uint32_t ddRva[16] = {};
+    uint32_t ddSize[16] = {};
+    uint32_t secHdrOff = 0;
+    uint64_t imageBase = 0;      // preferred base - needed to turn the TLS
+    // directory's absolute VAs back into RVAs
+
+    bool ok() const {
+        return magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
+            magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+    }
+    bool is64() const { return magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC; }
+    int  ptrSize() const { return is64() ? 8 : 4; }
+};
+
+static uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+static uint32_t le32(const uint8_t* p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+        ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static uint64_t le64(const uint8_t* p) { return (uint64_t)le32(p) | ((uint64_t)le32(p + 4) << 32); }
+
+// Read one pointer-sized field out of a PE32/PE32+ image.
+static uint64_t lePtr(const uint8_t* p, const LeNt& nt) { return nt.is64() ? le64(p) : le32(p); }
+
+static bool leParseNt(const uint8_t* img, size_t avail, LeNt* nt)
+{
+    if (avail < 0x40) return false;
+    if (le16(img) != IMAGE_DOS_SIGNATURE) return false;
+    int32_t lfa = (int32_t)le32(img + 0x3c);
+    if (lfa < 0x40 || (size_t)lfa + 24 + 240 > avail) return false;
+    const uint8_t* sig = img + lfa;
+    if (le32(sig) != IMAGE_NT_SIGNATURE) return false;
+
+    nt->machine = le16(sig + 4);
+    nt->nSections = le16(sig + 6);
+    nt->sizeOfOpt = le16(sig + 20);
+    nt->characteristics = le16(sig + 22);
+    const uint8_t* opt = sig + 24;
+    nt->magic = le16(opt);
+
+    size_t ddOff;
+    if (nt->magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC) {
+        if ((size_t)lfa + 24 + 224 > avail) return false;
+        nt->entryRva = le32(opt + 16);
+        nt->sizeOfImage = le32(opt + 56);
+        nt->imageBase = le32(opt + 28);
+        ddOff = 96;
+    }
+    else if (nt->magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+        if ((size_t)lfa + 24 + 240 > avail) return false;
+        nt->entryRva = le32(opt + 16);
+        nt->sizeOfImage = le32(opt + 56);      // NOT +64: that is the CheckSum.
+        // PE32+ drops BaseOfData but widens
+        // ImageBase, so SizeOfImage stays at 56.
+        nt->imageBase = le64(opt + 24);
+        ddOff = 112;
+    }
+    else return false;
+
+    uint32_t nDir = le32(opt + (ddOff - 4));
+    if (nDir > 16) nDir = 16;
+    for (uint32_t i = 0; i < nDir; ++i) {
+        nt->ddRva[i] = le32(opt + ddOff + i * 8);
+        nt->ddSize[i] = le32(opt + ddOff + i * 8 + 4);
+    }
+    // Absolute offset of the section headers from the START of `img` (file view
+    // or mapped image - both begin at the DOS header). Must include e_lfanew:
+    // Kindle.exe has e_lfanew = 0x1a0, so `24 + SizeOfHeaders` alone points 0x1a0
+    // bytes early and every section lookup reads garbage.
+    nt->secHdrOff = (uint32_t)(lfa + 24 + nt->sizeOfOpt);
+    return true;
+}
+
+// RVA -> file offset, the strict version.
+//
+// A section may be far larger in memory than on disk, so "is this RVA inside a
+// section" is not enough to read from the file. Kindle.exe: .data has
+// VirtualSize 0xbc8958 but SizeOfRawData 0x1d3000 - ~90% of it is BSS with no
+// file data at all. Converting such an RVA blindly walks off the end of the
+// mapping (RVA 0x4894eb8 -> file offset 0x48934b8, past the 0x410c0b8 EOF).
+// This returns false instead.
+static bool leRvaToFile(const uint8_t* img, const LeNt& nt, size_t fileLen,
+    uint32_t rva, size_t* off)
+{
+    const IMAGE_SECTION_HEADER* sh = (const IMAGE_SECTION_HEADER*)(img + nt.secHdrOff);
+    for (int i = 0; i < nt.nSections; ++i) {
+        uint32_t span = (sh[i].Misc.VirtualSize > sh[i].SizeOfRawData)
+            ? sh[i].Misc.VirtualSize : sh[i].SizeOfRawData;
+        if (rva < sh[i].VirtualAddress || rva >= sh[i].VirtualAddress + span) continue;
+        uint32_t in = rva - sh[i].VirtualAddress;
+        if (in >= sh[i].SizeOfRawData) return false;              // BSS: not in the file
+        size_t o = (size_t)sh[i].PointerToRawData + in;
+        if (o >= fileLen) return false;                           // past EOF
+        *off = o;
+        return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+//  TLS directory
+//
+//  IMAGE_TLS_DIRECTORY32/64:
+//      +0  StartAddressOfRawData   +0/+8   (VA)
+//      +8  EndAddressOfRawData     +4/+16  (VA)
+//      +16 AddressOfCallBacks      +8/+24  (VA, NULL-terminated array)
+//      +24 SizeOfZeroFill          +12/+32 (u32)
+//      +28 Characteristics         +16/+36 (u32)
+//
+//  Three traps:
+//   * AddressOfCallBacks is at +16 (PE32+) / +8 (PE32). +24 / +12 is
+//     SizeOfZeroFill - reading it as a pointer gives garbage.
+//   * It is an ABSOLUTE VA, not an RVA (confirmed by IMAGE_REL_BASED_DIR64
+//     entries on those exact qwords), so it must be rebased by ImageBase.
+//   * Some images carry an extra pointer before it and are 0x28 bytes long.
+//     Kindle.exe is one: +16 points at a zero-filled CRT global in .data BSS
+//     and the real NULL-terminated callback array is at +24. So probe both
+//     offsets and keep whichever actually looks like a callback array.
+// ---------------------------------------------------------------------------
+static const size_t LE_TLS_CB_CANDS_64[] = { 16, 24 };
+static const size_t LE_TLS_CB_CANDS_32[] = { 8, 12 };
+
+// Normalise a TLS-directory field to an RVA, tolerating images that stored an
+// RVA where the spec says VA.
+static bool leTlsFieldToRva(uint64_t v, const LeNt& nt, uint32_t* rva)
+{
+    if (!v) return false;
+    if (nt.imageBase && v >= nt.imageBase && v < nt.imageBase + nt.sizeOfImage) {
+        *rva = (uint32_t)(v - nt.imageBase); return true;
+    }
+    if (v < nt.sizeOfImage) { *rva = (uint32_t)v; return true; }
+    return false;
+}
+
+// Does this RVA point at a NULL-terminated run of in-image pointers?
+static bool leLooksLikeCbArrayFile(const uint8_t* img, const LeNt& nt, size_t fileLen, uint32_t rva)
+{
+    size_t o = 0;
+    if (!leRvaToFile(img, nt, fileLen, rva, &o)) return false;
+    int ps = nt.ptrSize();
+    for (int i = 0; i < 64; ++i) {
+        if (o + (size_t)(i + 1) * ps > fileLen) return false;
+        uint64_t e = lePtr(img + o + (size_t)i * ps, nt);
+        if (!e) return i > 0;                 // terminated after i entries
+        uint32_t er;
+        if (!leTlsFieldToRva(e, nt, &er)) return false;
+    }
+    return false;                             // 64 entries, never terminated
+}
+
+// ---------------------------------------------------------------------------
+//  SEH wrappers. No C++ objects in these frames, so MSVC accepts __try.
+//  A throwing initializer is reported and skipped instead of killing the host.
+// ---------------------------------------------------------------------------
+#ifdef _MSC_VER
+static int leCallVoid(uintptr_t fn)
+{
+    __try { ((void (*)())fn)(); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return GetExceptionCode(); }
+    return 0;
+}
+static bool leCallInt(uintptr_t fn, int* ret)
+{
+    __try { *ret = ((int (*)())fn)(); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { *ret = 0; return false; }
+    return true;
+}
+static bool leCallTls(uintptr_t fn, HMODULE m, DWORD reason)
+{
+    __try { ((void (WINAPI*)(HMODULE, DWORD, PVOID))fn)(m, reason, nullptr); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    return true;
+}
+static bool leReadMem(const void* p, void* dst, size_t n)
+{
+    __try { memcpy(dst, p, n); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    return true;
+}
+// LoadLibraryExW runs the target's DllMain and its CRT static initializers
+// synchronously, in our thread, inside our frame. If one of them faults - and
+// for a dependency of an app whose own CRT startup never ran, that is a real
+// possibility - the AV propagates and kills the host. Catch only the
+// memory/instruction faults so genuine C++ exceptions still unwind.
+static HMODULE leLoadLibSeh(const wchar_t* path, DWORD flags, DWORD* errOut, DWORD* avOut)
+{
+    HMODULE h = nullptr;
+    *errOut = 0; *avOut = 0;
+    __try {
+        h = LoadLibraryExW(path, nullptr, flags);
+    }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
+        GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ||
+        GetExceptionCode() == EXCEPTION_ILLEGAL_INSTRUCTION ||
+        GetExceptionCode() == EXCEPTION_PRIV_INSTRUCTION ||
+        GetExceptionCode() == EXCEPTION_DATATYPE_MISALIGNMENT
+        ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        *avOut = GetExceptionCode();
+    }
+    if (!h && !*avOut) *errOut = GetLastError();
+    return h;
+}
+#else
+static int  leCallVoid(uintptr_t fn) { ((void (*)())fn)(); return 0; }
+static bool leCallInt(uintptr_t fn, int* ret) { *ret = ((int (*)())fn)(); return true; }
+static bool leCallTls(uintptr_t fn, HMODULE m, DWORD reason)
+{
+    ((void (WINAPI*)(HMODULE, DWORD, PVOID))fn)(m, reason, nullptr); return true;
+}
+static bool leReadMem(const void* p, void* d, size_t n) { memcpy(d, p, n); return true; }
+static HMODULE leLoadLibSeh(const wchar_t* path, DWORD flags, DWORD* errOut, DWORD* avOut)
+{
+    HMODULE h = LoadLibraryExW(path, nullptr, flags);
+    *errOut = h ? 0 : GetLastError(); *avOut = 0;
+    return h;
+}
+#endif
+
+// ---------------------------------------------------------------------------
+//  Same TLS-directory handling, but against a *loaded* image, where the fields
+//  have already been fixed up by the OS loader to the real load address.
+// ---------------------------------------------------------------------------
+static bool leMemFieldToVa(uint64_t v, uintptr_t base, uint32_t sizeOfImage, uint64_t* va)
+{
+    if (!v) return false;
+    if (v >= base && v < base + sizeOfImage) { *va = v; return true; }   // a VA, as spec'd
+    if (v < sizeOfImage) { *va = base + v; return true; }                // an RVA after all
+    return false;
+}
+static bool leLooksLikeCbArrayMem(uint64_t v, uintptr_t base, uint32_t sizeOfImage, int ps)
+{
+    uint64_t va = 0;
+    if (!leMemFieldToVa(v, base, sizeOfImage, &va)) return false;
+    for (int i = 0; i < 64; ++i) {
+        uintptr_t e = 0;
+        if (!leReadMem((const uint8_t*)(uintptr_t)(va + (size_t)i * ps), &e, ps)) return false;
+        if (!e) return i > 0;
+        uint64_t ev = 0;
+        if (!leMemFieldToVa(e, base, sizeOfImage, &ev)) return false;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+//  Bounded string read.
+//
+//  Every import name, symbol name and delay-load DLL name is an RVA inside the
+//  target. Feeding one straight to std::string(const char*) - as the old code
+//  did at the leLoadDep call site - is what actually faults: a bad RVA, a
+//  truncated image, or base == 0 (LeResolveImports called on a LeDescribe()d
+//  image) all turn that into a strlen() at a bogus address, and the debugger
+//  blames leLoadDep. Read it through SEH and require a terminator.
+// ---------------------------------------------------------------------------
+static bool leReadStr(uintptr_t addr, char* out, size_t cap)
+{
+    if (!addr || cap < 2) return false;
+    for (size_t i = 0; i + 1 < cap; ++i) {
+        char c = 0;
+        if (!leReadMem((const void*)(addr + i), &c, 1)) return false;
+        out[i] = c;
+        if (!c) return true;
+    }
+    return false;                       // not terminated inside cap -> garbage
+}
+
+// ---------------------------------------------------------------------------
+//  Load one dependency of the target.
+//
+//  `asciiName` must already be a validated, NUL-terminated string (see
+//  leReadStr) - this function does not defend against a bad name.
+//
+//  Three fixes over the original:
+//   * GetModuleHandleW() matches on the bare name, so it happily returns a
+//     same-named DLL that some other module in this process pulled in from
+//     System32. That is exactly the "imports got bound to the wrong copy" bug
+//     this loader exists to avoid, so the hit is only accepted when the loaded
+//     copy really lives in `dir`.
+//   * LOAD_WITH_ALTERED_SEARCH_PATH is ignored for a relative path, and
+//     leParentDir() returns L"." when the target was given without a directory.
+//     Fully qualify before passing it.
+//   * Prefer the copy next to the target over an already-loaded foreign one.
+// ---------------------------------------------------------------------------
+// Absolute path a module handle came from ("" on failure). Lets you see which
+// physical copy is satisfying an import - the usual reason a Qt (or any
+// tightly-coupled) DLL faults in its own static initializers.
+static std::wstring leModulePath(HMODULE h)
+{
+    if (!h) return std::wstring();
+    wchar_t p[4096];
+    DWORD n = GetModuleFileNameW(h, p, (int)(sizeof(p) / sizeof(p[0])));
+    return (n > 0 && n < sizeof(p) / sizeof(p[0])) ? std::wstring(p, n) : std::wstring();
+}
+
+static HMODULE leLoadDep(const std::wstring& dir, const std::string& asciiName,
+    std::string* how = nullptr)
+{
+    if (how) how->clear();
+    if (asciiName.empty()) { if (how) *how = "empty name"; return nullptr; }
+
+    wchar_t wbuf[512];
+    if (MultiByteToWideChar(CP_ACP, 0, asciiName.c_str(), -1,
+        wbuf, (int)(sizeof(wbuf) / sizeof(wbuf[0]))) <= 0) {
+        if (how) *how = "name not representable";
+        return nullptr;
+    }
+    const std::wstring w(wbuf);
+
+    // A copy of the module already in this process, and where it came from.
+    HMODULE  loaded = GetModuleHandleW(w.c_str());
+    bool     loadedInDir = false;
+    if (loaded && !dir.empty()) {
+        std::wstring lp = leModulePath(loaded);
+        if (!lp.empty())
+            loadedInDir = (_wcsicmp(leParentDir(lp).c_str(), dir.c_str()) == 0);
+    }
+
+    // 1. already loaded from the right place - done.
+    if (loaded && (loadedInDir || dir.empty())) {
+        if (how) *how = "already resident: " + leU8(leModulePath(loaded));
+        return loaded;
+    }
+
+    DWORD err = 0, av = 0;
+    char  detail[224];
+    detail[0] = 0;
+
+    // 2. the copy next to the target, fully qualified.
+    if (!dir.empty()) {
+        std::wstring full = dir;
+        if (full.back() != L'\\' && full.back() != L'/') full += L'\\';
+        full += w;
+        wchar_t absw[4096];
+        const wchar_t* use = full.c_str();
+        if (GetFullPathNameW(full.c_str(), (int)(sizeof(absw) / sizeof(absw[0])), absw, nullptr) > 0)
+            use = absw;
+        HMODULE h = leLoadLibSeh(use, LOAD_WITH_ALTERED_SEARCH_PATH, &err, &av);
+        if (h) {
+            if (how) *how = "loaded neighbour: " + leU8(std::wstring(use));
+            return h;
+        }
+        if (av) {
+            // The dependency's own DllMain / CRT static initializers faulted.
+            // They run inside this call, so there is nothing to fix here - and
+            // retrying with a different search path would just fault again.
+            _snprintf(detail, sizeof(detail),
+                "exception 0x%08x raised inside this DLL's own initialization",
+                av);
+            if (how) *how = detail;
+            return loaded;                 // foreign copy, if any, beats nothing
+        }
+        _snprintf(detail, sizeof(detail), "LoadLibraryExW(neighbour) failed: %s",
+            leErr(err).c_str());
+    }
+
+    // 3. normal search path.
+    HMODULE h = leLoadLibSeh(w.c_str(), 0, &err, &av);
+    if (h) {
+        if (how) *how = "loaded via default search path: " + leU8(leModulePath(h));
+        return h;
+    }
+    if (how) {
+        if (av) _snprintf(detail, sizeof(detail),
+            "exception 0x%08x raised inside this DLL's own initialization", av);
+        else if (!detail[0]) _snprintf(detail, sizeof(detail), "LoadLibraryExW failed: %s",
+            leErr(err).c_str());
+        *how = detail;
+    }
+
+    // 4. last resort: the foreign copy we already have, better than nothing.
+    if (loaded && how) *how += "; falling back to already-resident foreign copy: " + leU8(leModulePath(loaded));
+    return loaded;
+}
+
+// ---------------------------------------------------------------------------
+//  LeDescribe / LeHostIs64
+// ---------------------------------------------------------------------------
+bool LeHostIs64()
+{
+#ifdef _WIN64
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool LeDescribe(const wchar_t* path, LeImage* out, std::string* err)
+{
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) { if (err) *err = leErr(GetLastError()); return false; }
+    LARGE_INTEGER fli;
+    fli.QuadPart = 0;
+    GetFileSizeEx(f, &fli);
+    HANDLE m = CreateFileMappingW(f, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    CloseHandle(f);
+    if (!m) { if (err) *err = leErr(GetLastError()); return false; }
+    uint8_t* img = (uint8_t*)MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
+    if (!img) { CloseHandle(m); if (err) *err = leErr(GetLastError()); return false; }
+    size_t fileLen = (size_t)fli.QuadPart;
+
+    LeNt nt;
+    bool ok = leParseNt(img, fileLen, &nt);
+    if (ok) {
+        out->imagePath = path;
+        out->machine = nt.machine;
+        out->is32 = !nt.is64();
+        out->is64 = nt.is64();
+        out->isDll = (nt.characteristics & IMAGE_FILE_DLL) != 0;
+        out->sizeOfImage = nt.sizeOfImage;
+        out->entryPoint = nt.entryRva;              // RVA in this mode
+
+        if (nt.ddRva[IMAGE_DIRECTORY_ENTRY_TLS]) {
+            size_t      tlsFile = 0;
+            const uint32_t tlsRva = nt.ddRva[IMAGE_DIRECTORY_ENTRY_TLS];
+            const uint32_t tlsSz = nt.ddSize[IMAGE_DIRECTORY_ENTRY_TLS];
+            const size_t   tlsMin = nt.is64() ? 32u : 20u;
+            if (tlsSz >= tlsMin && leRvaToFile(img, nt, fileLen, tlsRva, &tlsFile) &&
+                tlsFile + tlsMin <= fileLen) {
+                int    ps = nt.ptrSize();
+                const size_t* cand = nt.is64() ? LE_TLS_CB_CANDS_64 : LE_TLS_CB_CANDS_32;
+                for (int c = 0; c < 2 && out->tlsCallbacks.empty(); ++c) {
+                    if (tlsFile + cand[c] + (size_t)ps > fileLen) continue;
+                    uint32_t cbRva;
+                    if (!leTlsFieldToRva(lePtr(img + tlsFile + cand[c], nt), nt, &cbRva)) continue;
+                    if (!leLooksLikeCbArrayFile(img, nt, fileLen, cbRva)) continue;
+                    size_t cbFile = 0;
+                    leRvaToFile(img, nt, fileLen, cbRva, &cbFile);
+                    for (int i = 0; i < 64; ++i) {
+                        if (cbFile + (size_t)(i + 1) * ps > fileLen) break;
+                        uint64_t e = lePtr(img + cbFile + (size_t)i * ps, nt);
+                        if (!e) break;
+                        uint32_t er;
+                        if (!leTlsFieldToRva(e, nt, &er)) break;
+                        out->tlsCallbacks.push_back(er);   // RVA in this mode
+                    }
+                }
+            }
+        }
+    }
+    UnmapViewOfFile(img);
+    CloseHandle(m);
+    if (!ok) { if (err) *err = "not a valid PE image"; return false; }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+//  parseIAT: resolve the import address table by hand.
+//
+//  Why by hand: LoadLibrary on an .exe binds imports against whatever is
+//  already loaded in the process and never runs the delay-load or CFG setup,
+//  so half the table can end up pointing at the wrong module's copy.
+// ---------------------------------------------------------------------------
+// SLOT is the scalar thunk type (uint32_t for PE32, uint64_t for PE32+) - the
+// IMAGE_THUNK_DATA_* unions have no implicit conversion, so we index them as
+// plain integers instead.
+template <class SLOT>
+static void leResolveDir(LeImage& img, const LeOptions& opt,
+    const IMAGE_IMPORT_DESCRIPTOR* imp, HMODULE dep)
+{
+    const uint64_t ordFlag = (sizeof(SLOT) == 8) ? 0x8000000000000000ull : 0x80000000ull;
+    uintptr_t base = img.base;
+    uintptr_t imgEnd = base + img.sizeOfImage;
+    SLOT* orig = imp->OriginalFirstThunk ? (SLOT*)(base + imp->OriginalFirstThunk) : nullptr;
+    SLOT* iat = (SLOT*)(base + imp->FirstThunk);
+    if (!iat) return;
+    // Both thunk arrays must lie inside the image, and the scan must be capped:
+    // a missing terminator used to let the count run to 65536 and then VirtualProtect
+    // / write a range that crossed out of the mapping.
+    if ((uintptr_t)iat >= imgEnd) return;
+    if (orig && ((uintptr_t)orig >= imgEnd)) orig = nullptr;
+    size_t maxN = img.sizeOfImage / sizeof(SLOT);
+    if (maxN > 65536) maxN = 65536;
+
+    size_t n = 0;
+    while (n < maxN) {
+        SLOT v = 0;
+        if (!leReadMem(orig ? (const void*)(orig + n) : (const void*)(iat + n), &v, sizeof(v))) break;
+        if (!v) break;
+        ++n;
+    }
+    if (!n) return;
+
+    DWORD oldProt = 0;
+    // The IAT frequently lives in .rdata (Kindle.exe: every FirstThunk RVA is
+    // inside .rdata), which is PAGE_READONLY once mapped. If the page change
+    // fails, writing iat[i] below is an access violation - bail out instead.
+    if (!VirtualProtect(iat, (DWORD)(n * sizeof(SLOT)), PAGE_READWRITE, &oldProt)) {
+        ++img.importsFailed;
+        return;
+    }
+    const char* dllName = (const char*)(base + imp->Name);
+
+    for (size_t i = 0; i < n; ++i) {
+        SLOT sv = 0;
+        if (!leReadMem((const void*)(orig ? orig + i : iat + i), &sv, sizeof(sv))) break;
+        uint64_t o = (uint64_t)sv;
+        char symBuf[512];
+        const char* sym = nullptr;
+        LPCSTR nameOrOrd = nullptr;
+        if (o & ordFlag) {
+            nameOrOrd = (LPCSTR)(uintptr_t)(o & 0xFFFF);
+        }
+        else {
+            uintptr_t ib = base + (uint32_t)(o & 0x7FFFFFFF);
+            if (!leReadStr(ib + offsetof(IMAGE_IMPORT_BY_NAME, Name), symBuf, sizeof(symBuf))) {
+                ++img.importsFailed;
+                continue;
+            }
+            sym = symBuf;
+            nameOrOrd = sym;
+        }
+        FARPROC proc = GetProcAddress(dep, nameOrOrd);
+        if (!proc) {
+            ++img.importsFailed;
+            if (opt.flags & LEF_VERBOSE)
+                fprintf(stderr, "[LoadExe] unresolved: %s!%s\n", dllName, sym ? sym : "<ordinal>");
+            continue;
+        }
+        FARPROC use = proc;
+        if (opt.importFilter) {
+            FARPROC alt = opt.importFilter(opt.cbCtx, dllName, sym, proc);
+            if (alt) { use = alt; ++img.importsHooked; }
+        }
+        iat[i] = (SLOT)(uintptr_t)use;
+        ++img.importsResolved;
+    }
+    VirtualProtect(iat, (DWORD)(n * sizeof(SLOT)), oldProt, &oldProt);
+}
+
+bool LeResolveImports(LeImage* img, const LeOptions* optIn)
+{
+ 
+    LeOptions def;
+    const LeOptions& opt = optIn ? *optIn : def;
+
+    uint8_t* base = (uint8_t*)img->base;
+    if (!img->base) {
+        img->error = "LeResolveImports needs a loaded image: base is 0 "
+            "(LeDescribe() leaves it 0 - call LeLoad())";
+        return false;
+    }
+    LeNt nt;
+    if (!leParseNt(base, img->sizeOfImage, &nt)) { img->error = "bad headers after load"; return false; }
+
+    std::wstring dir = opt.depDir.empty() ? leParentDir(img->imagePath) : opt.depDir;
+    for (auto& p : opt.preload) LoadLibraryExW(p.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+
+    if (nt.ddRva[IMAGE_DIRECTORY_ENTRY_IMPORT]) {
+        auto* imp = (const IMAGE_IMPORT_DESCRIPTOR*)(base + nt.ddRva[IMAGE_DIRECTORY_ENTRY_IMPORT]);
+        // Bound the walk by the declared directory size: the "stop at Name == 0"
+        // rule alone walks straight off the end if the linker omitted the
+        // terminating zero descriptor.
+        size_t maxD = nt.ddSize[IMAGE_DIRECTORY_ENTRY_IMPORT] / sizeof(IMAGE_IMPORT_DESCRIPTOR);
+        if (maxD > 4096) maxD = 4096;
+        for (size_t d = 0; d <= maxD; ++d) {
+            uint32_t nameRva = 0;
+            if (!leReadMem(&imp[d].Name, &nameRva, 4) || !nameRva) break;
+            char depName[512];
+            if (nameRva >= img->sizeOfImage || !leReadStr((uintptr_t)base + nameRva, depName, sizeof(depName))) {
+                ++img->importsFailed;
+                if (opt.flags & LEF_VERBOSE)
+                    fprintf(stderr, "[LoadExe] bogus import descriptor %zu (Name rva 0x%x)\n", d, nameRva);
+                break;
+            }
+            std::string why;
+            HMODULE dep = leLoadDep(dir, depName, &why);
+            if (opt.flags & LEF_VERBOSE)
+                fprintf(stdout, "[LoadExe] dep %-34s -> %s\n", depName, why.c_str());
+            if (!dep) {
+                ++img->importsFailed;
+                continue;
+            }
+            if (nt.is64()) leResolveDir<uint64_t>(*img, opt, &imp[d], dep);
+            else           leResolveDir<uint32_t>(*img, opt, &imp[d], dep);
+        }
+    }
+
+    // ---- delay-load imports ------------------------------------------------
+    // Normally wired up by the CRT startup, which never ran. Patch the delay
+    // IATs directly. Fields are RVAs when Attributes.RvaBased is set, absolute
+    // VAs otherwise (older linkers) - detect by range as well as by the flag.
+    // Field layout is read by offset rather than through IMAGE_DELAYLOAD_DESCRIPTOR:
+    // the union/struct member names for `Attributes` vary between SDK versions.
+    //   +0 attributes (bit0 = RvaBased)  +1 DllNameRVA  +3 ImportAddressTableRVA
+    if (nt.ddRva[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT] && !(opt.flags & LEF_NO_DELAY_IMPORTS)) {
+        const uint32_t* dd = (const uint32_t*)(base + nt.ddRva[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT]);
+        size_t maxDelay = nt.ddSize[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT] / 64;
+        if (maxDelay > 1024) maxDelay = 1024;
+        for (size_t d = 0; d <= maxDelay; ++d) {
+            const uint32_t* e = dd + d * 16;   // 8 DWORDs per descriptor, min. layout
+            uint32_t attrF = 0, nameF = 0, iatF = 0;
+            if (!leReadMem(e, &attrF, 4) || !leReadMem(e + 1, &nameF, 4) || !leReadMem(e + 3, &iatF, 4)) break;
+            if (!nameF || !iatF) break;
+            bool rvaBased = (attrF & 1) != 0 ||
+                (nameF < img->sizeOfImage && iatF < img->sizeOfImage);
+            uintptr_t dna = rvaBased ? (uintptr_t)base + nameF : (uintptr_t)(uintptr_t)nameF;
+            uint8_t* diat = rvaBased ? base + iatF : (uint8_t*)(uintptr_t)iatF;
+            char depName[512];
+            if (!leReadStr(dna, depName, sizeof(depName))) break;
+
+            std::string why;
+            HMODULE dep = leLoadDep(dir, depName, &why);
+            if (!dep) {
+                ++img->importsFailed;
+                if (opt.flags & LEF_VERBOSE)
+                    fprintf(stdout, "[LoadExe] cannot load delay dependency '%s': %s\n",
+                        depName, why.c_str());
+                continue;
+            }
+
+            DWORD oldProt = 0;
+            VirtualProtect(diat, (DWORD)(sizeof(void*) * 512), PAGE_READWRITE, &oldProt);
+            for (size_t i = 0; i < 512; ++i) {
+                void* slot = nullptr;
+                if (!leReadMem(diat + i * sizeof(void*), &slot, sizeof(slot)) || !slot) break;
+                bool ord = ((uintptr_t)slot & IMAGE_ORDINAL_FLAG) != 0;
+                char symBuf[512];
+                LPCSTR nm = nullptr;
+                if (ord) nm = (LPCSTR)(uintptr_t)((uintptr_t)slot & 0xFFFF);
+                else {
+                    uintptr_t ib = rvaBased ? (uintptr_t)base + (uint32_t)(uintptr_t)slot
+                        : (uintptr_t)(uintptr_t)slot;
+                    if (!leReadStr(ib + offsetof(IMAGE_IMPORT_BY_NAME, Name), symBuf, sizeof(symBuf))) break;
+                    nm = symBuf;
+                }
+                FARPROC p = GetProcAddress(dep, nm);
+                if (p) { *(void**)(diat + i * sizeof(void*)) = (void*)p; ++img->delayImportsResolved; }
+                else { ++img->importsFailed; }
+            }
+            VirtualProtect(diat, (DWORD)(sizeof(void*) * 512), oldProt, &oldProt);
+        }
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+//  Locating the CRT init arrays - no hard-coded offsets.
+//
+//  MSVC's CRT startup (statically linked into every MSVC image) does:
+//      x64 : LEA RCX,[array_a] ; LEA RDX,[array_z] ; CALL <_initterm(_e) thunk>
+//      x86 : PUSH offset array_z ; PUSH offset array_a ; CALL <_initterm(_e)>
+//  _initterm / _initterm_e come from the CRT DLL, so we find their IAT slot by
+//  name, find the `jmp [slot]` thunk, find the CALL, and decode the operands
+//  sitting in front of it.
+// ---------------------------------------------------------------------------
+static bool leFindIatSlots(uintptr_t base, const LeNt& nt, const char* fname,
+    std::vector<uintptr_t>* out)
+{
+    if (!nt.ddRva[IMAGE_DIRECTORY_ENTRY_IMPORT]) return false;
+    auto* imp = (const IMAGE_IMPORT_DESCRIPTOR*)(base + nt.ddRva[IMAGE_DIRECTORY_ENTRY_IMPORT]);
+    int ps = nt.ptrSize();
+    for (int d = 0; imp[d].Name; ++d) {
+        uint32_t ft = imp[d].FirstThunk, ot = imp[d].OriginalFirstThunk ? imp[d].OriginalFirstThunk : ft;
+        for (size_t i = 0; i < 65536; ++i) {
+            uint64_t f = 0, o = 0;
+            if (!leReadMem((uint8_t*)base + ft + i * ps, &f, ps) || !f) break;
+            leReadMem((uint8_t*)base + ot + i * ps, &o, ps);
+            if (!o) o = f;
+            if (o & (ps == 8 ? 0x8000000000000000ull : 0x80000000ull)) continue;   // ordinal
+            auto* ib = (IMAGE_IMPORT_BY_NAME*)(base + (uint32_t)(o & 0x7FFFFFFF));
+            if (leNameIEquals((const char*)&ib->Name[0], fname))
+                out->push_back((uintptr_t)((uint8_t*)base + ft + i * ps));
+        }
+    }
+    return !out->empty();
+}
+
+// One pass over every executable section, matching `jmp [mem]` against the
+// whole set of IAT slots at once (a full .text scan per slot would be slow).
+static void leFindThunks(uintptr_t base, const LeNt& nt,
+    const std::vector<uintptr_t>& slots, std::vector<uintptr_t>* out)
+{
+    if (slots.empty()) return;
+    const IMAGE_SECTION_HEADER* sh = (const IMAGE_SECTION_HEADER*)(base + nt.secHdrOff);
+    for (int s = 0; s < nt.nSections; ++s) {
+        if (!(sh[s].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        uint8_t* p = (uint8_t*)base + sh[s].VirtualAddress;
+        uint32_t len = sh[s].Misc.VirtualSize ? sh[s].Misc.VirtualSize : sh[s].SizeOfRawData;
+        for (uint32_t i = 0; i + 7 < len; ++i) {
+            if (p[i] != 0xFF || p[i + 1] != 0x25) continue;      // FF 25 -> jmp [mem]
+            uintptr_t tgt = nt.is64()
+                ? (uintptr_t)(p + i + 6 + (int32_t)le32(p + i + 2))   // rip-relative
+                : (uintptr_t)le32(p + i + 2);                          // absolute
+            for (uintptr_t sl : slots) if (sl == tgt) { out->push_back((uintptr_t)(p + i)); break; }
+        }
+    }
+}
+
+// Decode the array bounds sitting immediately before a CALL instruction.
+// `callInsn` is the ADDRESS OF THE CALL INSTRUCTION ITSELF (not the following
+// instruction) - verified against real MSVC codegen, where the two operands sit
+// at callInsn-14 and callInsn-7 (x64) or callInsn-10/-5 (x86):
+//     48 8D 15 <d32>   LEA RDX,[rip+d]   ; last
+//     48 8D 0D <d32>   LEA RCX,[rip+d]   ; first
+//     E8 <rel32>       CALL <initterm thunk>
+static bool leDecodePreCallArrays(const uint8_t* callInsn, bool is64,
+    uintptr_t* first, uintptr_t* last)
+{
+    uintptr_t vals[6]; int nv = 0;
+    if (is64) {
+        // LEA r64,[rip+disp32] : REX.W(48..4F) 8D modrm(mod=00,rm=101) disp32  = 7 bytes
+        static const int offs[] = { -7, -14, -21, -28, -35, -42 };
+        for (int o : offs) {
+            const uint8_t* p = callInsn + o;
+            if (p[0] < 0x48 || p[0] > 0x4F || p[1] != 0x8D) continue;
+            if ((p[2] >> 6) != 0 || (p[2] & 7) != 5) continue;
+            if (nv < 6) vals[nv++] = (uintptr_t)(p + 7 + (int32_t)le32(p + 3));
+        }
+    }
+    else {
+        // PUSH imm32 (68 imm32) = 5 bytes;  LEA r32,[disp32] (8D modrm disp32) = 6 bytes
+        static const int offs[] = { -5, -10, -15, -20, -6, -12, -18, -24 };
+        for (int o : offs) {
+            const uint8_t* p = callInsn + o;
+            if (p[0] == 0x68) { if (nv < 6) vals[nv++] = (uintptr_t)le32(p + 1); }
+            else if (p[0] == 0x8D && (p[1] >> 6) == 0 && (p[1] & 7) == 5) {
+                if (nv < 6) vals[nv++] = (uintptr_t)le32(p + 2);
+            }
+        }
+    }
+    if (nv < 2) return false;
+    uintptr_t lo = vals[0], hi = vals[0];
+    for (int i = 1; i < nv; ++i) { if (vals[i] < lo) lo = vals[i]; if (vals[i] > hi) hi = vals[i]; }
+    if (hi <= lo) return false;
+    *first = lo; *last = hi;
+    return true;
+}
+
+static bool leLooksLikeInitArray(uintptr_t first, uintptr_t last, int ps,
+    uintptr_t imgBase, uint32_t imgSize)
+{
+    if (last <= first || (last - first) < (uintptr_t)ps * 2) return false;
+    if ((last - first) > 0x4000000) return false;
+    if (first < imgBase || last > imgBase + imgSize) return false;
+    size_t slots = (last - first) / ps;
+    size_t probes = slots < 64 ? slots : 64;
+    int good = 0, seen = 0;
+    for (size_t i = 0; i < probes; ++i) {
+        uintptr_t v = 0;
+        if (!leReadMem((void*)(first + i * ps), &v, ps)) continue;
+        if (!v) continue;
+        ++seen;
+        if (v >= imgBase && v < imgBase + imgSize) ++good;
+    }
+    if (seen < 2) return false;
+    return good * 10 >= seen * 9;   // >= 90% of the sampled entries look like code
+}
+
+bool LeFindInitArrays(LeImage* img)
+{
+    uintptr_t base = img->base;
+    LeNt nt;
+    if (!leParseNt((uint8_t*)base, img->sizeOfImage, &nt)) return false;
+    bool is64 = nt.is64();
+    int  ps = nt.ptrSize();
+
+    struct Target { const char* name; uintptr_t* first, * last; };
+    // Two spellings each: import name and the local alias some linkers emit.
+    struct Group { const char* names[2]; uintptr_t* first, * last; } groups[] = {
+        { { "_initterm_e", "__initterm_e" }, &img->inittermEFirst, &img->inittermELast },
+        { { "_initterm",   "__initterm"   }, &img->inittermFirst,  &img->inittermLast  },
+    };
+
+    for (auto& g : groups) {
+        std::vector<uintptr_t> slots, targets;
+        for (const char* nm : g.names) {
+            leFindIatSlots(base, nt, nm, &slots);
+            // also accept the un-decorated form used by some import libs
+            leFindIatSlots(base, nt, nm + 1, &slots);
+        }
+        leFindThunks(base, nt, slots, &targets);
+        if (slots.empty()) continue;
+        for (uintptr_t s : slots) targets.push_back(s);
+
+        const IMAGE_SECTION_HEADER* sh = (const IMAGE_SECTION_HEADER*)(base + nt.secHdrOff);
+        for (int s = 0; s < nt.nSections && !*g.first; ++s) {
+            if (!(sh[s].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+            uint8_t* p = (uint8_t*)base + sh[s].VirtualAddress;
+            uint32_t len = sh[s].Misc.VirtualSize ? sh[s].Misc.VirtualSize : sh[s].SizeOfRawData;
+            for (uint32_t i = 0; i + 7 < len; ++i) {
+                uintptr_t callInsn = (uintptr_t)(p + i);      // address OF the call instruction
+                if (p[i] == 0xE8) {                                   // CALL rel32
+                    uintptr_t tgt = (uintptr_t)(p + i + 5) + (int32_t)le32(p + i + 1);
+                    bool hit = false;
+                    for (uintptr_t t : targets) if (t == tgt) { hit = true; break; }
+                    if (!hit) continue;
+                }
+                else if (p[i] == 0xFF && p[i + 1] == 0x15) {        // CALL [mem]
+                    uintptr_t slot = is64
+                        ? (uintptr_t)(p + i + 6 + (int32_t)le32(p + i + 2))
+                        : (uintptr_t)le32(p + i + 2);
+                    bool hit = false;
+                    for (uintptr_t t : targets) if (t == slot) { hit = true; break; }
+                    if (!hit) continue;
+                }
+                else continue;
+
+                uintptr_t f = 0, l = 0;
+                if (!leDecodePreCallArrays((const uint8_t*)callInsn, is64, &f, &l)) continue;
+                if (!leLooksLikeInitArray(f, l, ps, base, img->sizeOfImage)) continue;
+                *g.first = f; *g.last = l;
+                break;
+            }
+        }
+    }
+    img->initArraysFound = img->inittermFirst || img->inittermEFirst;
+    return img->initArraysFound;
+}
+
+// ---------------------------------------------------------------------------
+//  TLS callbacks (process + per-thread)
+// ---------------------------------------------------------------------------
+bool LeRunTlsCallbacks(LeImage* img, DWORD reason, size_t* ranOut)
+{
+    if (!img || img->tlsCallbacks.empty()) return true;
+    size_t ran = 0;
+    for (uintptr_t cb : img->tlsCallbacks)
+        if (leCallTls(cb, img->hModule, reason)) ++ran;
+    img->tlsRun += ran;
+    if (ranOut) *ranOut = ran;
+    return true;
+}
+bool LeThreadAttach(LeImage* img) { return LeRunTlsCallbacks(img, DLL_THREAD_ATTACH); }
+bool LeThreadDetach(LeImage* img) { return LeRunTlsCallbacks(img, DLL_THREAD_DETACH); }
+
+// ---------------------------------------------------------------------------
+//  CRT initializers
+// ---------------------------------------------------------------------------
+bool LeRunInitterm(LeImage* img, const LeOptions* optIn)
+{
+    LeOptions def;
+    const LeOptions& opt = optIn ? *optIn : def;
+    LeNt nt;
+    if (!leParseNt((uint8_t*)img->base, img->sizeOfImage, &nt)) return false;
+    int ps = nt.ptrSize();
+
+    for (int which = 0; which < 2; ++which) {
+        bool isE = (which == 0);
+        uintptr_t first = isE ? img->inittermEFirst : img->inittermFirst;
+        uintptr_t last = isE ? img->inittermELast : img->inittermLast;
+        if (!first || !last || last <= first) continue;
+        for (uintptr_t a = first; a < last; a += ps) {
+            uintptr_t fn = 0;
+            if (!leReadMem((void*)a, &fn, ps) || !fn) continue;   // MSVC pads slot 0 with NULL
+            if ((opt.flags & LEF_INIT_RANGE_ONLY) && opt.initRangeHi &&
+                (fn < opt.initRangeLo || fn >= opt.initRangeHi)) {
+                ++img->initSkipped; continue;
+            }
+            if (opt.initFilter && opt.initFilter(opt.cbCtx, fn) != 0) { ++img->initSkipped; continue; }
+            if (isE) {
+                int r = 0;
+                bool ok = leCallInt(fn, &r) && r == 0;
+                if (ok) ++img->initERun;
+                else { ++img->initEFailed; if (opt.flags & LEF_INIT_ABORT_ON_FAIL) return false; }
+            }
+            else {
+                int code = leCallVoid(fn);
+                if (code == 0) ++img->initRun;
+                else { ++img->initFailed; if (opt.flags & LEF_INIT_ABORT_ON_FAIL) return false; }
+            }
+        }
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+//  exe -> loadable DLL
+//
+//  Setting IMAGE_FILE_DLL is what makes the loader run LdrpHandleTlsData: it
+//  assigns _tls_index and copies the image's .tls TEMPLATE into a per-thread
+//  block. Without that block MSVC's function-local-static ("Meyers singleton")
+//  fast path reads a zero guard slot instead of the template's 0x80000000 and
+//  every such singleton silently returns its uninitialised global.
+//
+//  But the DLL bit also means the loader CALLS the entry point with
+//  DLL_PROCESS_ATTACH, and for a /MT exe that entry point is
+//  __security_init_cookie -> __scrt_common_main_seh, which would run WinMain.
+//  Rather than stubbing it with `mov eax,1; ret` (which also throws away
+//  _initterm_e/_initterm, i.e. every C++ global constructor), we edit the
+//  startup so it returns TRUE right after _initterm and before invoke_main:
+//
+//    1428e8cb9  LEA RDX,[0x142bfc348]        ; .CRT$XCZ
+//    1428e8cc0  LEA RCX,[0x142bfc318]        ; .CRT$XCA
+//    1428e8cc7  CALL _initterm_e
+//    1428e8ccc  TEST EAX,EAX
+//    1428e8cce  JZ  0x1428e8cda
+//    1428e8cd0  MOV EAX,0xFF            (R)  <-- imm forced to 1
+//    1428e8cd5  JMP 0x1428e8db4              ; epilogue: POP RDI; RET
+//    1428e8cda  LEA RDX,[0x142bfc2e8]        ; .CRT$XIZ
+//    1428e8ce1  LEA RCX,[0x142b8be88]        ; .CRT$XIA
+//    1428e8ce8  CALL _initterm
+//    1428e8ced  MOV dword [c_init_done],2
+//    1428e8cf7  JMP +8                  (J)  <-- retargeted to R
+//    ...
+//    1428e8d58  CALL invoke_main             ; never reached
+//
+//  Everything after _initterm (get_startup_info, invoke_main, _cexit,
+//  __scrt_uninitialize_crt) is skipped, so the CRT stays initialised and later
+//  calls into the image work. Side effect: the _initterm_e failure path now
+//  also returns 1 instead of 0xFF, so a failing initializer is not visible as
+//  a failed load - check LeImage::initterm* afterwards if you care.
+// ---------------------------------------------------------------------------
+
+// Locate the __scrt_common_main_seh initializer block in a FILE image.
+// Signature: two adjacent `LEA RDX,[rip]; LEA RCX,[rip]; CALL` triples whose
+// array pairs are real pointer arrays, separated by the
+// `TEST EAX,EAX / JZ / MOV EAX,imm32 / JMP rel32` failure block and followed by
+// `MOV dword [rip+d],imm32 / JMP`. Unique in Kindle.exe (1 hit in .text).
+static bool leFindCrtInitPatch(const std::vector<BYTE>& buf, const LeNt& nt,
+    size_t fileLen, LeCrtInitPatch* p)
+{
+    *p = LeCrtInitPatch{};
+    if (!nt.is64()) return false;          // x86 uses PUSH imm32 - falls back to the EP stub
+    const uint8_t* b = buf.data();
+    const uint64_t ib = nt.imageBase;
+    const IMAGE_SECTION_HEADER* sh = (const IMAGE_SECTION_HEADER*)(b + nt.secHdrOff);
+
+    auto ptrAt = [&](uint64_t va, uint64_t* v) -> bool {
+        if (va < ib || va >= ib + nt.sizeOfImage) return false;
+        size_t o;
+        if (!leRvaToFile(b, nt, fileLen, (uint32_t)(va - ib), &o) || o + 8 > fileLen) return false;
+        *v = le64(b + o);
+        return true;
+        };
+    auto arrayOk = [&](uint64_t first, uint64_t last) -> bool {
+        if (first >= last || ((last - first) & 7) != 0) return false;
+        uint64_t n = (last - first) / 8;
+        if (!n || n > 300000) return false;
+        int good = 0;
+        for (uint64_t k = 0; k < n && k < 6; ++k) {      // slot 0 is NULL-padded by MSVC
+            uint64_t v;
+            if (!ptrAt(first + k * 8, &v)) return false;
+            if (!v) continue;
+            if (v < ib || v >= ib + nt.sizeOfImage) return false;
+            ++good;
+        }
+        return good > 0;
+        };
+    // 48 8D 15 d[4] | 48 8D 0D d[4] | E8 r[4]   at `off`
+    auto pairAt = [&](size_t off, const IMAGE_SECTION_HEADER* sec, size_t secBase,
+        uint64_t* first, uint64_t* last) -> bool {
+            if (b[off] != 0x48 || b[off + 1] != 0x8D || b[off + 2] != 0x15) return false;
+            if (b[off + 7] != 0x48 || b[off + 8] != 0x8D || b[off + 9] != 0x0D) return false;
+            if (b[off + 14] != 0xE8) return false;
+            uint64_t vA = ib + sec->VirtualAddress + (off - secBase);
+            *last = (vA + 7) + (int32_t)le32(b + off + 3);
+            *first = (vA + 14) + (int32_t)le32(b + off + 10);
+            return true;
+        };
+
+    for (int s = 0; s < nt.nSections; ++s) {
+        if (!(sh[s].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        size_t base = sh[s].PointerToRawData, len = sh[s].SizeOfRawData;
+        if (!base || !len || base + len > fileLen || len < 64) continue;
+        for (size_t i = base; i + 64 <= base + len; ++i) {
+            uint64_t fE = 0, lE = 0;
+            if (!pairAt(i, sh + s, base, &fE, &lE)) continue;
+            size_t q = i + 19;
+            if (b[q] != 0x85 || b[q + 1] != 0xC0) continue;            // TEST EAX,EAX
+            q += 2;
+            if (b[q] == 0x74) q += 2;                                // JZ rel8
+            else if (b[q] == 0x0F && b[q + 1] == 0x84) q += 6;         // JZ rel32
+            if (b[q] != 0xB8 || b[q + 5] != 0xE9) continue;            // MOV EAX,imm32 ; JMP rel32
+            uint32_t rvaR = sh[s].VirtualAddress + (uint32_t)(q - base);
+            const size_t rOff = q;          // q moves on below - keep the MOV EAX,imm32 site
+            q += 10;
+            uint64_t fI = 0, lI = 0;
+            if (!pairAt(q, sh + s, base, &fI, &lI)) continue;
+            size_t w = q + 19;
+            if (b[w] != 0xC7 || b[w + 1] != 0x05) continue;            // MOV dword [rip+d],imm32
+            w += 10;
+            int jl = (b[w] == 0xEB) ? 2 : (b[w] == 0xE9 ? 5 : 0);    // JMP short / near
+            if (!jl) continue;
+            if (!arrayOk(fE, lE) || !arrayOk(fI, lI)) continue;
+
+            p->rvaCallInittermE = sh[s].VirtualAddress + (uint32_t)(i + 14 - base);
+            p->rvaCallInitterm = sh[s].VirtualAddress + (uint32_t)(q + 14 - base);
+            p->rvaArrayFirstE = (uint32_t)(fE - ib); p->rvaArrayLastE = (uint32_t)(lE - ib);
+            p->rvaArrayFirst = (uint32_t)(fI - ib); p->rvaArrayLast = (uint32_t)(lI - ib);
+            p->rvaReturnBlock = rvaR;
+            p->rvaJump = sh[s].VirtualAddress + (uint32_t)(w - base);
+            p->jumpLen = jl;
+            memcpy(p->origReturnImm, b + rOff + 1, 4);   // the MOV EAX,imm32 immediate
+            memcpy(p->origJump, b + w, (size_t)jl); // the jump after _initterm
+            p->found = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Overwrite the entry point with `mov eax,1 ; ret` so DllMain returns TRUE.
+// Fallback when the __scrt_common_main_seh pattern is not recognised.
+static bool leStubEntryPoint(std::vector<BYTE>& buf, const LeNt& nt, size_t fileLen,
+    uint32_t* fileOffOut, std::string* err)
+{
+    const uint32_t ep = nt.entryRva;
+    if (!ep) { if (err) *err = "entry point is 0"; return false; }
+    const IMAGE_SECTION_HEADER* sh = (const IMAGE_SECTION_HEADER*)(buf.data() + nt.secHdrOff);
+    for (int i = 0; i < nt.nSections; ++i) {
+        uint32_t span = (sh[i].Misc.VirtualSize > sh[i].SizeOfRawData)
+            ? sh[i].Misc.VirtualSize : sh[i].SizeOfRawData;
+        if (ep < sh[i].VirtualAddress || ep >= sh[i].VirtualAddress + span) continue;
+        uint32_t in = ep - sh[i].VirtualAddress;
+        if (in + 6 > sh[i].SizeOfRawData) break;                 // EP not file-backed
+        size_t o = (size_t)sh[i].PointerToRawData + in;
+        if (o + 6 > fileLen) break;                              // past EOF
+        static const BYTE stub[6] = { 0xB8,0x01,0x00,0x00,0x00, 0xC3 };
+        memcpy(buf.data() + o, stub, 6);
+        if (fileOffOut) *fileOffOut = (uint32_t)o;
+        return true;
+    }
+    if (err) *err = "entry point RVA is not file-backed";
+    return false;
+}
+
+// Path for the patched copy. Same directory as the exe ON PURPOSE:
+// LOAD_WITH_ALTERED_SEARCH_PATH makes the loader search the module's own folder
+// first, so a shim in %TEMP% would bind different copies of its dependencies.
+// Prefer <stem>.dll; clobber it as needed, though recreating file is a bit wasteful 
+static std::wstring leShimPathFor(const std::wstring& full)
+{
+    std::wstring dir = leParentDir(full);
+    size_t slash = full.find_last_of(L"\\/");
+    std::wstring name = (slash == std::wstring::npos) ? full : full.substr(slash + 1);
+    size_t dot = name.find_last_of(L'.');
+    if (dot != std::wstring::npos) name = name.substr(0, dot);
+
+    std::wstring cand = dir + L"\\" + name + L".dll";
+    /* if (GetFileAttributesW(cand.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        wchar_t tail[40];
+        swprintf(tail, 40, L".leexe_%lu.dll", (unsigned long)GetCurrentProcessId());
+        cand = dir + L"\\" + name + tail;
+    }*/
+    return cand;
+}
+
+// Write bytes into the mapped image, flipping page protection as needed.
+static bool lePatchMem(uintptr_t addr, const void* bytes, size_t n)
+{
+    if (!addr || !bytes || !n) return false;
+    DWORD oldp = 0;
+    if (!VirtualProtect((LPVOID)addr, n, PAGE_EXECUTE_READWRITE, &oldp)) return false;
+    memcpy((void*)addr, bytes, n);
+    DWORD tmp = 0;
+    VirtualProtect((LPVOID)addr, n, oldp, &tmp);
+    FlushInstructionCache(GetCurrentProcess(), (LPCVOID)addr, n);
+    return true;
+}
+
+bool LeUnpatchImage(LeImage* img, bool includeCode)
+{
+    if (!img || !img->shimApplied || !img->shimLive) return true;
+    bool ok = true;
+    for (const LePatchRec& r : img->shimPatches) {
+        if (!r.header && !includeCode) continue;
+        if (!lePatchMem(r.addr, r.orig, (size_t)r.len)) ok = false;
+    }
+    img->shimLive = false;
+    return ok;
+}
+
+bool LeRepatchImage(LeImage* img)
+{
+    if (!img || !img->shimApplied || img->shimLive) return true;
+    bool ok = true;
+    for (const LePatchRec& r : img->shimPatches)
+        if (!lePatchMem(r.addr, r.patched, (size_t)r.len)) ok = false;
+    img->shimLive = true;
+    return ok;
+}
+
+bool LeConvertExeToDll(const wchar_t* inPath, const wchar_t* outPath,
+    LeCrtInitPatch* infoOut, std::string* errOut)
+{
+    std::string err;
+    auto fail = [&](const std::string& m) { if (errOut) *errOut = m; return false; };
+
+    std::ifstream f(inPath, std::ios::binary | std::ios::ate);
+    if (!f) return fail("open: " + leErr(GetLastError()));
+    std::streamsize sz = f.tellg();
+    f.seekg(0, std::ios::beg);
+    if (sz < 0x1000) return fail("file too small");
+    std::vector<BYTE> buf((size_t)sz);
+    if (!f.read(reinterpret_cast<char*>(buf.data()), sz)) return fail("read");
+
+    LeNt nt;
+    if (!leParseNt(buf.data(), buf.size(), &nt)) return fail("not a PE image");
+    if (nt.characteristics & IMAGE_FILE_DLL) return fail("already has IMAGE_FILE_DLL");
+    if (!(nt.characteristics & IMAGE_FILE_EXECUTABLE_IMAGE)) return fail("not an executable image");
+
+    // 1. DLL bit -> the loader runs LdrpHandleTlsData (assigns _tls_index and
+    //    template-initialises the TLS block for every thread).
+    //    Kept in locals: leFindCrtInitPatch() below resets *p.
+    uint16_t origChars = 0, newChars = 0;
+    {
+        int32_t lfa = (int32_t)le32(buf.data() + 0x3c);
+        origChars = (uint16_t)le16(buf.data() + (size_t)lfa + 22);
+        newChars = (uint16_t)(origChars | IMAGE_FILE_DLL);
+        buf[(size_t)lfa + 22] = (BYTE)(newChars & 0xFF);
+        buf[(size_t)lfa + 23] = (BYTE)(newChars >> 8);
+    }
+
+    // 2. Make the entry point a DllMain that returns TRUE after the CRT
+    //    initializers, without reaching WinMain.
+    LeCrtInitPatch p;
+    bool patched = leFindCrtInitPatch(buf, nt, buf.size(), &p);
+    p.origChars = origChars;
+    p.newChars = newChars;
+
+    if (patched) {
+        size_t oR = 0, oJ = 0;
+        if (!leRvaToFile(buf.data(), nt, buf.size(), p.rvaReturnBlock, &oR) || oR + 5 > buf.size() ||
+            !leRvaToFile(buf.data(), nt, buf.size(), p.rvaJump, &oJ) || oJ + (size_t)p.jumpLen > buf.size())
+            patched = false;
+        else {
+            static const BYTE one[4] = { 0x01, 0x00, 0x00, 0x00 };
+            buf[oR] = 0xB8;                                      // MOV EAX,1
+            memcpy(buf.data() + oR + 1, one, 4);
+            memcpy(p.newReturnImm, one, 4);
+            if (p.jumpLen == 2) {
+                int32_t rel = (int32_t)((int64_t)p.rvaReturnBlock - (int64_t)(p.rvaJump + 2));
+                if (rel < -128 || rel > 127) patched = false;
+                else { buf[oJ] = 0xEB; buf[oJ + 1] = (BYTE)rel; }  // JMP short -> R
+            }
+            else {
+                int32_t rel = (int32_t)((int64_t)p.rvaReturnBlock - (int64_t)(p.rvaJump + 5));
+                buf[oJ] = 0xE9;
+                memcpy(buf.data() + oJ + 1, &rel, 4);
+            }
+            if (patched) {
+                memcpy(p.newJump, buf.data() + oJ, (size_t)p.jumpLen);
+                p.codePatched = true;
+            }
+        }
+    }
+    if (!patched) {
+        // Fallback: `mov eax,1 ; ret` at the entry point. Snapshot the original
+        // bytes first so LeUnpatchImage can put them back.
+        size_t epOff = 0;
+        if (leRvaToFile(buf.data(), nt, buf.size(), nt.entryRva, &epOff) && epOff + 6 <= buf.size())
+            memcpy(p.origEp, buf.data() + epOff, 6);
+        if (!leStubEntryPoint(buf, nt, buf.size(), nullptr, &err)) {
+            if (infoOut) *infoOut = p;
+            return fail(err.empty() ? "could not neutralise the entry point" : err);
+        }
+        static const BYTE stub[6] = { 0xB8,0x01,0x00,0x00,0x00, 0xC3 };
+        memcpy(p.newEp, stub, 6);
+        p.rvaEp = nt.entryRva;
+        p.epStubbed = true;
+    }
+    if (infoOut) *infoOut = p;
+
+    std::ofstream o(outPath, std::ios::binary);
+    if (!o) return fail("create: " + leErr(GetLastError()));
+    if (!o.write(reinterpret_cast<const char*>(buf.data()), (std::streamsize)buf.size()))
+        return fail("write");
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+//  Load / unload
+// ---------------------------------------------------------------------------
+bool LeLoad(const wchar_t* path, LeImage* out, const LeOptions* optIn)
+{
+    LeOptions def;
+    LeOptions opt = optIn ? *optIn : def;
+    *out = LeImage{};
+    out->imagePath = path;
+
+    // 1. inspect first: bitness check + EXE-vs-DLL decision
+    LeImage info;
+    std::string derr;
+    if (!LeDescribe(path, &info, &derr)) { out->error = "describe: " + derr; return false; }
+    out->machine = info.machine; out->is32 = info.is32; out->is64 = info.is64;
+    out->isDll = info.isDll;     out->sizeOfImage = info.sizeOfImage;
+    out->tlsCallbacks = info.tlsCallbacks;      // RVAs for now; replaced below
+
+    if (info.is32 == LeHostIs64()) {
+        out->error = std::string("bitness mismatch: image is ") + (info.is64 ? "x64" : "x86") +
+            ", this process is " + (LeHostIs64() ? "x64" : "x86") +
+            " - build the tool for the target's bitness";
+        return false;
+    }
+
+    std::wstring full = path;
+    if (full.find(L'\\') == std::wstring::npos && full.find(L'/') == std::wstring::npos) {
+        DWORD n = GetCurrentDirectoryW(0, nullptr);          // asks for the needed length
+        if (n) {
+            std::wstring cwd(n, L'\0');
+            if (GetCurrentDirectoryW(n, &cwd[0])) {
+                cwd.resize(wcslen(&cwd[0]));
+                full = cwd + L"\\" + path;
+            }
+        }
+    }
+    if (opt.depDir.empty()) opt.depDir = leParentDir(full);
+
+    // 1b. exe -> temp .dll shim.
+    //
+    // LoadLibraryEx never gives an .exe a TLS block: LdrpHandleTlsData only runs
+    // for images carrying IMAGE_FILE_DLL. With no block, MSVC's function-local
+    // static fast path reads a zero guard slot instead of the .tls template's
+    // 0x80000000 and every such singleton silently returns its uninitialised
+    // global (BookFactory_singleton@0x1425ab8a0 in Kindle1_2_4426.exe is one).
+    // So write a patched copy NEXT TO the exe (dependency search order stays
+    // identical), load that, and undo the edits in memory afterwards.
+    LeCrtInitPatch shimPatch;
+    if (!info.isDll && !(opt.flags & LEF_NO_DLL_SHIM)) {
+        std::wstring shimPath = leShimPathFor(full);
+        std::string  serr;
+        if (LeConvertExeToDll(full.c_str(), shimPath.c_str(), &shimPatch, &serr)) {
+            LeImage sinfo;
+            std::string serr2;
+            if (LeDescribe(shimPath.c_str(), &sinfo, &serr2)) {
+                info = sinfo;                       // isDll is now true
+                full = shimPath;
+                out->isDll = true;
+                out->sizeOfImage = sinfo.sizeOfImage;
+                out->tlsCallbacks = sinfo.tlsCallbacks;   // RVAs, replaced below
+                out->shimPath = shimPath;
+                out->shimApplied = true;
+                out->shimLive = true;
+            }
+            else {
+                DeleteFileW(shimPath.c_str());
+                if (opt.flags & LEF_VERBOSE)
+                    fprintf(stdout, "[LoadExe] shim describe failed: %s - using the manual "
+                        "exe path, TLS-dependent singletons may return NULL\n", serr2.c_str());
+            }
+        }
+        else if (opt.flags & LEF_VERBOSE) {
+            fprintf(stdout, "[LoadExe] exe->dll shim failed (%s) - using the manual exe "
+                "path, TLS-dependent singletons may return NULL\n", serr.c_str());
+        }
+    }
+
+    // 2. map it. A real DLL already gets TLS + initterm from the loader, so
+    //    only the manual (EXE) path needs the extra phases.
+    bool wantManual = !info.isDll || (opt.flags & LEF_FORCE_MANUAL);
+    HMODULE h = nullptr;
+    DWORD usedFlags = 0, lastErr = 0;
+    // LOAD_WITH_ALTERED_SEARCH_PATH needs a fully qualified path and makes the
+    // loader search next to the target first - that is what fixes "imports got
+    // bound to the wrong copy of a DLL". Fall back progressively in case a
+    // given Windows version dislikes a combination.
+    //
+    // DONT_RESOLVE_DLL_REFERENCES is the cheap first try, but it leaves the
+    // image resident with an UNINITIALISED CRT: no DllMain, no imports, no TLS,
+    // and a later LoadLibrary of the same file will not run DllMain either. If
+    // you are going to call into the image, or if other modules will bind
+    // against it, ask for a real load with LEF_NO_DONT_RESOLVE.
+    DWORD combos[4]; int ncombos = 0;
+    const bool noDontResolve = (opt.flags & LEF_NO_DONT_RESOLVE) != 0;
+    if (wantManual && !noDontResolve) {
+        combos[ncombos++] = LOAD_WITH_ALTERED_SEARCH_PATH | DONT_RESOLVE_DLL_REFERENCES;
+        combos[ncombos++] = DONT_RESOLVE_DLL_REFERENCES;
+        combos[ncombos++] = LOAD_WITH_ALTERED_SEARCH_PATH;
+        combos[ncombos++] = 0;
+    }
+    else {
+        combos[ncombos++] = LOAD_WITH_ALTERED_SEARCH_PATH;
+        combos[ncombos++] = 0;
+    }
+    for (int i = 0; i < ncombos; ++i) {
+        h = LoadLibraryExW(full.c_str(), nullptr, combos[i]);
+        if (h) { usedFlags = combos[i]; break; }
+        lastErr = GetLastError();
+    }
+    if (!h) {
+        out->error = "LoadLibraryEx: " + leErr(lastErr);
+        if (!out->shimPath.empty()) { DeleteFileW(out->shimPath.c_str()); out->shimPath.clear(); }
+        return false;
+    }
+
+    // What the loader already did for us, so we do not do it twice:
+    //   imports  - resolved unless DONT_RESOLVE_DLL_REFERENCES was used
+    //   TLS      - process-attach callbacks fire for any module the loader
+    //              fully initialises, so the same rule applies
+    //   initterm - only ever done by the image's own CRT startup, which is
+    //              reached from the entry point. The loader does not run an
+    //              exe's entry point, and runs DllMain for a DLL - so this is
+    //              only free when the file really is a DLL.
+    const bool loaderResolved = (usedFlags & DONT_RESOLVE_DLL_REFERENCES) == 0;
+    const bool loaderRanTls = loaderResolved;
+    const bool loaderRanInit = info.isDll && loaderResolved;   // DllMain -> CRT startup
+
+    out->hModule = h;
+    out->base = (uintptr_t)h;
+    out->loadFlagsUsed = usedFlags;
+    LeNt nt;
+    if (!leParseNt((uint8_t*)out->base, 0x1000, &nt)) {
+        out->error = "headers unreadable after load";
+        FreeLibrary(h);
+        out->hModule = nullptr;
+        if (!out->shimPath.empty()) { DeleteFileW(out->shimPath.c_str()); out->shimPath.clear(); }
+        return false;
+    }
+    out->sizeOfImage = nt.sizeOfImage;
+    out->entryPoint = out->base + nt.entryRva;
+
+    // 2b. Record what the shim changed, then put the mapped image back the way
+    //     the original file was. The loader has already consumed the DLL bit
+    //     (LdrpHandleTlsData + DllMain) and the patched startup has already run
+    //     the CRT initializers, so nothing needs the edits any more - and a
+    //     self-integrity check over the headers or over .text now sees a
+    //     byte-identical image. LEF_KEEP_PATCHES leaves them in place, which is
+    //     the safer choice if the image might be detached by ExitProcess rather
+    //     than LeUnload (see LeUnload).
+    if (out->shimApplied) {
+        LePatchRec hr{};
+        int32_t lfa = (int32_t)le32((const uint8_t*)out->base + 0x3c);
+        hr.addr = out->base + (uintptr_t)lfa + 22;
+        hr.len = 2;
+        hr.header = true;
+        memcpy(hr.orig, &shimPatch.origChars, 2);
+        memcpy(hr.patched, &shimPatch.newChars, 2);
+        out->shimPatches.push_back(hr);
+
+        if (shimPatch.codePatched) {
+            LePatchRec r1{};
+            r1.addr = out->base + shimPatch.rvaReturnBlock + 1;   // the MOV EAX,imm32 immediate
+            r1.len = 4;
+            memcpy(r1.orig, shimPatch.origReturnImm, 4);
+            memcpy(r1.patched, shimPatch.newReturnImm, 4);
+            out->shimPatches.push_back(r1);
+
+            LePatchRec r2{};
+            r2.addr = out->base + shimPatch.rvaJump;              // the jump after _initterm
+            r2.len = shimPatch.jumpLen;
+            memcpy(r2.orig, shimPatch.origJump, (size_t)shimPatch.jumpLen);
+            memcpy(r2.patched, shimPatch.newJump, (size_t)shimPatch.jumpLen);
+            out->shimPatches.push_back(r2);
+        }
+        if (shimPatch.epStubbed) {                               // the `mov eax,1; ret` fallback
+            LePatchRec r3{};
+            r3.addr = out->base + shimPatch.rvaEp;
+            r3.len = 6;
+            memcpy(r3.orig, shimPatch.origEp, 6);
+            memcpy(r3.patched, shimPatch.newEp, 6);
+            out->shimPatches.push_back(r3);
+        }
+
+        if (!(opt.flags & LEF_KEEP_PATCHES)) LeUnpatchImage(out, true);
+    }
+
+    // 3. Locate the CRT init arrays BEFORE touching the IAT: the lookup walks
+    //    the import name table, and if a linker omitted OriginalFirstThunk the
+    //    names are read straight out of FirstThunk - which step 4 overwrites
+    //    with function addresses.
+    if (!loaderRanInit || (opt.flags & LEF_VERBOSE)) {
+        if (!LeFindInitArrays(out) && (opt.flags & LEF_VERBOSE))
+            fprintf(stdout, "[LoadExe] CRT init arrays not found - fill in "
+                "LeImage::initterm* by hand if globals look uninitialised\n");
+    }
+
+    // 4. imports. When the loader already resolved them this is idempotent and
+    //    doubles as a verification pass (it also catches delay-load imports,
+    //    which the loader sets up but whose helper is dead for an exe).
+    if (!(opt.flags & LEF_NO_RESOLVE_IMPORTS))
+        LeResolveImports(out, &opt);
+
+    // 5. TLS callbacks - read the (already relocated) directory, then fire
+    //    DLL_PROCESS_ATTACH unless the loader already did it.
+    //    Tolerate an RVA where a VA is expected: some tools (and Ghidra's
+    //    loader) normalise these fields, and an image loaded at a different
+    //    base than its preferred one can leave them un-rebased.
+    out->tlsCallbacks.clear();
+    if (nt.ddRva[IMAGE_DIRECTORY_ENTRY_TLS]) {
+        const uint8_t* tls = (const uint8_t*)(out->base + nt.ddRva[IMAGE_DIRECTORY_ENTRY_TLS]);
+        int ps = nt.ptrSize();
+        const size_t* cand = nt.is64() ? LE_TLS_CB_CANDS_64 : LE_TLS_CB_CANDS_32;
+        uint64_t cbVa = 0;
+        for (int c = 0; c < 2 && !cbVa; ++c) {
+            uint64_t v = nt.is64() ? le64(tls + cand[c]) : (uint64_t)le32(tls + cand[c]);
+            if (leLooksLikeCbArrayMem(v, out->base, out->sizeOfImage, ps)) cbVa = v;
+        }
+        if (cbVa) {
+            uint64_t va = 0;
+            leMemFieldToVa(cbVa, out->base, out->sizeOfImage, &va);
+            for (int i = 0; i < 64; ++i) {
+                uintptr_t cb = 0;
+                if (!leReadMem((const uint8_t*)(uintptr_t)va + (size_t)i * ps, &cb, ps) || !cb) break;
+                if (cb < out->base || cb >= out->base + out->sizeOfImage) cb += out->base;
+                out->tlsCallbacks.push_back(cb);
+            }
+        }
+    }
+    if (!loaderRanTls && !(opt.flags & LEF_NO_TLS)) LeRunTlsCallbacks(out, DLL_PROCESS_ATTACH);
+
+    // 6. CRT static initializers
+    if (!loaderRanInit && !(opt.flags & LEF_NO_INITTERM)) LeRunInitterm(out, &opt);
+
+    // 7. The shim file is no longer needed. Windows allows deleting a mapped
+    //    image: it disappears when the last handle closes, i.e. at FreeLibrary.
+    if (out->shimApplied && !(opt.flags & LEF_KEEP_DLL_SHIM))
+        DeleteFileW(out->shimPath.c_str());
+
+    if (opt.flags & LEF_VERBOSE) fputs(LeSummary(*out).c_str(), stdout);
+    return true;
+}
+
+void LeUnload(LeImage* img)
+{
+    if (!img || !img->hModule) return;
+    // Re-arm the shim before detaching. With the original startup bytes back in
+    // place, the loader's DLL_PROCESS_DETACH call would run
+    // __security_init_cookie -> __scrt_common_main_seh -> invoke_main -> WinMain.
+    if (img->shimApplied) LeRepatchImage(img);
+    FreeLibrary(img->hModule);
+    if (!img->shimPath.empty()) DeleteFileW(img->shimPath.c_str());
+    *img = LeImage{};
+}
+
+FARPROC LeGetProcAddress(LeImage* img, const char* name)
+{
+    if (!img || !img->hModule) return nullptr;
+    FARPROC p = GetProcAddress(img->hModule, name);
+    if (!p) fprintf(stdout, "[LoadExe] GetProcAddress('%s') failed (err %lu)\n",
+        name ? name : "(null)", GetLastError());
+    return p;
+}
+
+// ---------------------------------------------------------------------------
+//  Hooking helpers
+// ---------------------------------------------------------------------------
+static const uint64_t kOrd32 = 0x80000000ull, kOrd64 = 0x8000000000000000ull;
+
+bool LeEnumImports(LeImage* img, std::vector<LeImportInfo>* out, bool includeDelay)
+{
+    if (!img || !img->base || !out) return false;
+    uint8_t* base = (uint8_t*)img->base;
+    LeNt nt;
+    if (!leParseNt(base, img->sizeOfImage, &nt)) return false;
+    int ps = nt.ptrSize();
+    const uint64_t ordBit = (ps == 8) ? kOrd64 : kOrd32;
+
+    if (nt.ddRva[IMAGE_DIRECTORY_ENTRY_IMPORT]) {
+        auto* imp = (const IMAGE_IMPORT_DESCRIPTOR*)(base + nt.ddRva[IMAGE_DIRECTORY_ENTRY_IMPORT]);
+        for (int d = 0; imp[d].Name; ++d) {
+            const char* dll = (const char*)(base + imp[d].Name);
+            uint32_t ft = imp[d].FirstThunk;
+            uint32_t ot = imp[d].OriginalFirstThunk ? imp[d].OriginalFirstThunk : ft;
+            for (size_t i = 0; i < 65536; ++i) {
+                uint64_t f = 0, o = 0;
+                if (!leReadMem(base + ft + i * ps, &f, ps) || !f) break;
+                leReadMem(base + ot + i * ps, &o, ps);
+                if (!o) o = f;
+                LeImportInfo ii; ii.dll = dll; ii.delayLoad = false;
+                ii.iatSlot = (uintptr_t)(base + ft + i * ps);
+                if (o & ordBit) {
+                    ii.byOrdinal = true; ii.ordinal = (unsigned short)(o & 0xFFFF);
+                }
+                else {
+                    ii.byOrdinal = false;
+                    auto* ib = (IMAGE_IMPORT_BY_NAME*)(base + (uint32_t)(o & 0x7FFFFFFF));
+                    ii.sym = (const char*)&ib->Name[0];
+                }
+                out->push_back(ii);
+            }
+        }
+    }
+
+    if (includeDelay && nt.ddRva[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT]) {
+        const uint32_t* dd = (const uint32_t*)(base + nt.ddRva[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT]);
+        for (int d = 0; d < 1024; ++d) {
+            const uint32_t* e = dd + d * 16;
+            uint32_t nameF = e[1], iatF = e[3], intF = e[4];
+            if (!nameF || !iatF) break;
+            bool rvaBased = (e[0] & 1) != 0 || (nameF < img->sizeOfImage && iatF < img->sizeOfImage);
+            const char* dll = (const char*)(rvaBased ? base + nameF : (uint8_t*)(uintptr_t)nameF);
+            uint8_t* diat = rvaBased ? base + iatF : (uint8_t*)(uintptr_t)iatF;
+            uint8_t* dint = intF ? (rvaBased ? base + intF : (uint8_t*)(uintptr_t)intF) : nullptr;
+            if (!dll || !diat) break;
+            for (size_t i = 0; i < 4096; ++i) {
+                uint64_t f = 0, o = 0;
+                if (!leReadMem(diat + i * ps, &f, ps) || !f) break;
+                if (dint) leReadMem(dint + i * ps, &o, ps);
+                if (!o) o = f;
+                LeImportInfo ii; ii.dll = dll; ii.delayLoad = true;
+                ii.iatSlot = (uintptr_t)(diat + i * ps);
+                if (o & ordBit) { ii.byOrdinal = true; ii.ordinal = (unsigned short)(o & 0xFFFF); }
+                else {
+                    ii.byOrdinal = false;
+                    auto* ib = (IMAGE_IMPORT_BY_NAME*)(base + (uint32_t)(o & 0x7FFFFFFF));
+                    ii.sym = (const char*)&ib->Name[0];
+                }
+                out->push_back(ii);
+            }
+        }
+    }
+    return true;
+}
+
+bool LeFindIatSlot(LeImage* img, const char* dll, const char* sym, LeImportInfo* out)
+{
+    std::vector<LeImportInfo> all;
+    if (!LeEnumImports(img, &all, true)) return false;
+    for (auto& ii : all) {
+        if (dll && dll[0] != '*' && !leNameIEquals(ii.dll.c_str(), dll)) continue;
+        if (sym && ii.sym.empty()) continue;
+        if (sym && !leNameIEquals(ii.sym.c_str(), sym)) continue;
+        if (out) *out = ii;
+        return true;
+    }
+    return false;
+}
+
+bool LePatchIat(LeImage* img, uintptr_t iatSlot, void* newFn, void** oldFn)
+{
+    if (!img || !iatSlot) return false;
+    DWORD oldProt = 0;
+    // VirtualProtect rounds to page boundaries internally, so asking for just
+    // the pointer avoids walking off the end of a section.
+    if (!VirtualProtect((LPVOID)iatSlot, (DWORD)sizeof(void*), PAGE_READWRITE, &oldProt))
+        return false;
+    void* prev = nullptr;
+    bool ok = leReadMem((const void*)iatSlot, &prev, sizeof(prev));
+    *(void**)iatSlot = newFn;
+    VirtualProtect((LPVOID)iatSlot, (DWORD)sizeof(void*), oldProt, &oldProt);
+    if (oldFn) *oldFn = prev;
+    return ok;
+}
+
+bool LeHookImport(LeImage* img, const char* dll, const char* sym, void* newFn, void** oldFn)
+{
+    LeImportInfo ii;
+    if (!LeFindIatSlot(img, dll, sym, &ii)) {
+        fprintf(stdout, "[LoadExe] hook target %s!%s not found in the import table\n",
+            dll ? dll : "?", sym ? sym : "?");
+        return false;
+    }
+    return LePatchIat(img, ii.iatSlot, newFn, oldFn);
+}
+
+std::string LeSummary(const LeImage& img)
+{
+    int ps = img.is64 ? 8 : 4;
+    char buf[1024];
+    snprintf(buf, sizeof(buf),
+        "[LoadExe] %s\n"
+        "  module   : %p  size 0x%x  %s  machine 0x%04x  %s\n"
+        "  loadflags: %s%s%s\n"
+        "  entry    : %p%s\n"
+        "  imports  : resolved %zu, hooked %zu, failed %zu, delay-load %zu\n"
+        "  TLS      : %zu callbacks found, %zu invocations run\n"
+        "  initterm : %p..%p (%zu slots)\n"
+        "  inittermE: %p..%p (%zu slots)\n"
+        "  ran      : %zu initterm, %zu initterm_e, %zu skipped, %zu failed\n",
+        leU8(img.imagePath).c_str(), (void*)img.base, img.sizeOfImage,
+        img.is64 ? "x64" : "x86", img.machine, img.isDll ? "DLL" : "EXE",
+        (img.loadFlagsUsed & DONT_RESOLVE_DLL_REFERENCES) ? "DONT_RESOLVE_DLL_REFERENCES (CRT NOT initialised) " : "",
+        (img.loadFlagsUsed & LOAD_WITH_ALTERED_SEARCH_PATH) ? "LOAD_WITH_ALTERED_SEARCH_PATH " : "",
+        img.loadFlagsUsed == 0 ? "(plain LoadLibraryExW)" : "",
+        (void*)img.entryPoint,
+        img.shimApplied ? " (called by the loader as DllMain; CRT initializers ran there)"
+        : " (not called)",
+        img.importsResolved, img.importsHooked, img.importsFailed, img.delayImportsResolved,
+        img.tlsCallbacks.size(), img.tlsRun,
+        (void*)img.inittermFirst, (void*)img.inittermLast,
+        img.inittermLast > img.inittermFirst ? (img.inittermLast - img.inittermFirst) / ps : 0,
+        (void*)img.inittermEFirst, (void*)img.inittermELast,
+        img.inittermELast > img.inittermEFirst ? (img.inittermELast - img.inittermEFirst) / ps : 0,
+        img.initRun, img.initERun, img.initSkipped, img.initFailed);
+    std::string s = buf;
+    if (!img.shimPath.empty())
+        s += "  shim     : " + leU8(img.shimPath) +
+        (img.shimLive ? "  (loaded from it; edits still APPLIED in memory)\n"
+            : "  (deleted; edits UNDONE in memory - image is pristine)\n");
+    if (!img.error.empty()) s += "  error: " + img.error + "\n";
+    return s;
+}
+
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+////////////// END Load.exe.cpp
+/// yeah this is not great, static variables are a pain. maybe this will work?
+
+bool ConvertExeToLoadableDll(const fs::path& exePath, const fs::path& outDllPath) 
+{
+    std::ifstream file(exePath, std::ios::binary | std::ios::ate);
+    if (!file) return false;
+
+    std::streamsize size = file.tellg();
+    file.seekg(0, std::ios::beg);
+    std::vector<BYTE> buffer(size);
+    if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) return false;
+
+    auto dos = reinterpret_cast<PIMAGE_DOS_HEADER>(buffer.data());
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+
+    auto nt = reinterpret_cast<PIMAGE_NT_HEADERS>(buffer.data() + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
+
+    // 1. Add the IMAGE_FILE_DLL (0x2000) characteristic
+    nt->FileHeader.Characteristics |= IMAGE_FILE_DLL;
+
+    // 2. Patch AddressOfEntryPoint to immediately return TRUE (1)
+    // x86/x64 machine code: B8 01 00 00 00 (mov eax, 1) | C3 (ret)
+    DWORD epRva = nt->OptionalHeader.AddressOfEntryPoint;
+    if (epRva != 0) {
+        PIMAGE_SECTION_HEADER sec = IMAGE_FIRST_SECTION(nt);
+        for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++sec) {
+            if (epRva >= sec->VirtualAddress &&
+                epRva < sec->VirtualAddress + sec->Misc.VirtualSize) {
+                DWORD fileOffset = sec->PointerToRawData + (epRva - sec->VirtualAddress);
+                const BYTE stub[] = { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3 };
+                memcpy(buffer.data() + fileOffset, stub, sizeof(stub));
+                break;
+            }
+        }
+    }
+
+    std::ofstream out(outDllPath, std::ios::binary);
+    return static_cast<bool>(out.write(reinterpret_cast<const char*>(buffer.data()), size));
+}
+
 int wmain(int argc, wchar_t* argv[])
 {
     wchar_t old_cwd[MAX_PATH];
     GetCurrentDirectoryW(MAX_PATH, old_cwd);
     fs::path current_dir = fs::path(old_cwd);
-
     std::map<std::string, ExecOffsets> supportMap;
+    
 #if defined(_WIN32) &&!defined(_WIN64)
     supportMap["a03451fe70e83bee2a0e8979667cc2a6"] = KindleReader1_0_15230();
     supportMap["8aa58a484f79ab467ae2a4d2999cc21f"] = KindleReader1_0_16034();
@@ -7557,6 +9903,7 @@ int wmain(int argc, wchar_t* argv[])
     supportMap["02a3af2c8f5de71d1c9101f150e97f27"] = KindleReader1_1_3824();
     supportMap["3233c42bf1633ad393609fe204a9e212"] = KindleReader1_1_4132();
     supportMap["adad02c09c6220bfd286c4ab9e46ccea"] = KindleReader1_1_5634();
+    supportMap["b34b26d5aa57be3e5a1bb55b52dc1879"] = KindleReader1_2_4426();
     
 #endif
 
@@ -7750,9 +10097,9 @@ int wmain(int argc, wchar_t* argv[])
     {
         external_load = resolve_from_launch(fs::path(positional_args[3]));
 
-        if (!fs::is_regular_file(external_load / L"dsx120.dll"))
+        if (!fs::is_regular_file(external_load / L"dsx120.dll")&& !fs::is_regular_file(external_load / L"Kindle.exe"))
         {
-            std::cout << "External dll folder given, but it does not have core DLL, aborting: " << (external_load / L"dsx120.dll").string() << " does not exist" << std::endl;
+            std::cout << "External dll folder given, but it does not have core DLL or Kindle exe, aborting: " << (external_load / L"dsx120.dll").string() << " does not exist" << std::endl;
             return -1;
         }
         is_external_folder = true;
@@ -7832,7 +10179,7 @@ int wmain(int argc, wchar_t* argv[])
     std::vector<std::string> dll_files = { "CFLite.dll", "concrt140_app.dll", "d3dcompiler_47.dll", "dsx120.dll", "hermes.dll", "icudt46.dll", "icudt65.dll", "icuin46.dll", "icuin65.dll", "icuio65.dll", "icuuc46.dll", "icuuc65.dll", "JavaScriptCore.dll", "libcrypto-1_1.dll", "libEGL.dll", "libfsdk_win32.dll", "libGLESv2.dll", "libjpeg.dll", "libpngKRF.dll", "libssl-1_1.dll", "LibWebCore.dll", "libxml2.dll", "Microsoft.ReactNative.dll", "Microsoft.Web.WebView2.Core.dll", "msvcp100.dll", "msvcp120.dll", "msvcp140.dll", "msvcp140_1_app.dll", "msvcp140_2_app.dll", "msvcp140_app.dll", "msvcr100.dll", "msvcr120.dll", "opengl32sw.dll", "Picker.dll", "pthreadVC2.dll", "Qt5Core.dll", "Qt5Gui.dll",
                                            "Qt5Multimedia.dll", "Qt5MultimediaWidgets.dll", "Qt5Network.dll", "Qt5OpenGL.dll", "Qt5Positioning.dll", "Qt5PrintSupport.dll",
                                            "Qt5Qml.dll", "Qt5Script.dll", "Qt5Sensors.dll", "Qt5Sql.dll", "Qt5Svg.dll", "Qt5WebChannel.dll", "Qt5WebSockets.dll", "Qt5Widgets.dll", "Qt5WinExtras.dll", "Qt5Xml.dll", "ReactNativeAsyncStorage.dll", "RNSVG.dll", "vcamp140_app.dll", "vccorlib120.dll", "vccorlib140.dll", "vccorlib140_app.dll", "vcomp140_app.dll", "vcruntime140.dll", "vcruntime140_app.dll", "WebCoreViewer.dll", "WebView2Loader.dll", "xrm120.dll",
-                                           "zlib.dll", "zlib1.dll","libpng16.dll","libcrypto-1_1-x64.dll","libfsdk_win64.dll","libssl-1_1-x64.dll","vcruntime140_1_app.dll","amazon_weblab_external_plugin.dll","fsdk_amzn.dll","hermes-icu.dll" };
+                                           "zlib.dll", "zlib1.dll","libpng16.dll","libcrypto-1_1-x64.dll","libfsdk_win64.dll","libssl-1_1-x64.dll","vcruntime140_1_app.dll","amazon_weblab_external_plugin.dll","fsdk_amzn.dll","hermes-icu.dll", "Kindle.exe"};
 
 
     // Check if the function call was successful.
@@ -7877,22 +10224,14 @@ int wmain(int argc, wchar_t* argv[])
     std::cout << "Storage at: " << storage.string() << std::endl;
     std::cout << "Reg data at: " << reg_data.string() << std::endl;
     //CopyFolderContents(storage, data_folder/L"storage");
-    degenerateCopyNeededFiles(storage, storage_files, data_folder / L"storage");
+    degenerateCopyNeededFiles(storage, storage_files, data_folder / L"storage",false);
     //return 3;
     fs::path output_reg = data_folder / "decrypted_registration_data.dat";
     std::string dsn = decrypt_get_dsn(reg_data, output_reg);
-
-    if(!curOffs.skip_hooks)
-    {
-    OverwriteExportTableWithSplitTrampoline("ucrtbase.dll", "malloc", (ULONG_PTR)&mallocFake);
-    OverwriteExportTableWithSplitTrampoline("ucrtbase.dll", "free", (ULONG_PTR)&freeFake);
-    OverwriteExportTableWithSplitTrampoline("VCRUNTIME140.DLL", "memcpy", (ULONG_PTR)&memcpyFake);
-    OverwriteExportTableWithSplitTrampoline("VCRUNTIME140.DLL", "memmove", (ULONG_PTR)&memmoveFake);
-    }
-    OverwriteExportTableWithSplitTrampoline("ncrypt.dll", "NCryptOpenKey", (ULONG_PTR)&NCryptOpenKeyFake);
-    OverwriteExportTableWithSplitTrampoline("ncrypt.dll", "NCryptDecrypt", (ULONG_PTR)&NCryptDecryptFake);
-    OverwriteExportTableWithSplitTrampoline("ncrypt.dll", "NCryptCreatePersistedKey", (ULONG_PTR)&NCryptCreatePersistedKeyFake);
-    OverwriteExportTableWithSplitTrampoline("ncrypt.dll", "NCryptEncrypt", (ULONG_PTR)&NCryptEncryptFake);
+  
+    
+   
+   
     //OverwriteExportTableWithSplitTrampoline("Crypt32.dll", "CryptUnprotectMemory", (ULONG_PTR)&CryptUnprotectMemoryFake);
     //OverwriteExportTableWithSplitTrampoline("Crypt32.dll", "CryptProtectMemory", (ULONG_PTR)&CryptProtectMemoryFake);
 
@@ -7927,6 +10266,7 @@ int wmain(int argc, wchar_t* argv[])
     {
         std::cout << "Using external folder, not copying" << std::endl;
     }
+
     //  CopyFolderLegacy(dat[0].install_folder.c_str(), data_folder.wstring().c_str());
     fs::path load_path = data_folder / dat[0].full_name / L"KatxopoApp";
     if (is_external_folder)
@@ -7936,6 +10276,7 @@ int wmain(int argc, wchar_t* argv[])
     }
     std::wcout << "Trying to move to " << load_path << std::endl;
     BOOL res = SetCurrentDirectoryW(load_path.wstring().c_str());
+ 
     if (!res)
     {
         std::wcout << "Move failed..." << std::endl;
@@ -7943,14 +10284,23 @@ int wmain(int argc, wchar_t* argv[])
     }
     SetDllDirectoryW(load_path.wstring().c_str());
     std::wcout << "Success" << std::endl;
+    {
 
+     //   HINSTANCE hlq = LoadLibraryA("Qt5Core.dll");
+   //     HINSTANCE hlf = LoadLibraryA("Qt5Gui.dll");
+     //   HINSTANCE hlw = LoadLibraryA("Qt5Widgets.dll");
+    }
     //debug...
 
     std::string dllmd5 = CalculateMD5(L"dsx120.dll");
+    if (dllmd5 == "d41d8cd98f00b204e9800998ecf8427e") //empty
+    {
+        dllmd5 = CalculateMD5(L"Kindle.exe");
+    }
     auto fnd = supportMap.find(dllmd5);
     if (fnd == supportMap.end())
     {
-        std::cout << "MD5 of dsx120.dll not in supported map, check your App version (md5:" << dllmd5 << std::endl;
+        std::cout << "MD5 of dsx120.dll/Kindle.exe not in supported map, check your App version (md5:" << dllmd5 << std::endl;
         std::cout << "WARNING:: Attempting to find an older (newest supported) version in " << data_folder << " ::WARNING" << std::endl;
         std::vector<fs::path> vpaths = find_valid_subfolders(data_folder);
         fs::path vp;
@@ -7989,28 +10339,60 @@ int wmain(int argc, wchar_t* argv[])
         std::cout << "Detected installed Kindle version " << fnd->second.version << std::endl;
     }
     curOffs = fnd->second;
+    
+
     HINSTANCE hlq = LoadLibraryA("Qt5Core.dll");
+    HINSTANCE hlf = LoadLibraryA("Qt5Gui.dll");
+    HINSTANCE hlw = LoadLibraryA("Qt5Widgets.dll");
     if (hlq == NULL)
     {
         std::wcout << "Could not load QTCore dll, error " << GetLastError() << std::endl;
         return -3;
     }
+    
+    printf("HLW is %p\n",hlw);
     std::vector<char> buffer(MAX_PATH + 1);
     GetModuleFileNameA(hlq, &buffer[0], buffer.size());
     std::cout << "Loaded QT lib from: " << std::string(&buffer[0]) << std::endl;
-    HINSTANCE hl = LoadLibraryA("dsx120.dll");
+
+    if (!curOffs.skip_hooks)
+    {
+
+        OverwriteExportTableWithSplitTrampoline("ucrtbase.dll", "malloc", (ULONG_PTR)&mallocFake);
+        OverwriteExportTableWithSplitTrampoline("ucrtbase.dll", "free", (ULONG_PTR)&freeFake);
+        OverwriteExportTableWithSplitTrampoline("VCRUNTIME140.DLL", "memcpy", (ULONG_PTR)&memcpyFake);
+        OverwriteExportTableWithSplitTrampoline("VCRUNTIME140.DLL", "memmove", (ULONG_PTR)&memmoveFake);
+        OverwriteExportTableWithSplitTrampoline("ncrypt.dll", "NCryptOpenKey", (ULONG_PTR)&NCryptOpenKeyFake);
+        OverwriteExportTableWithSplitTrampoline("ncrypt.dll", "NCryptDecrypt", (ULONG_PTR)&NCryptDecryptFake);
+        OverwriteExportTableWithSplitTrampoline("ncrypt.dll", "NCryptCreatePersistedKey", (ULONG_PTR)&NCryptCreatePersistedKeyFake);
+        OverwriteExportTableWithSplitTrampoline("ncrypt.dll", "NCryptEncrypt", (ULONG_PTR)&NCryptEncryptFake);
+    }
+
+    LeImage img;
+    LeOptions opt;
+    opt.flags = LEF_VERBOSE| LEF_NO_RESOLVE_IMPORTS; /// looks like imports are not necessary? 
+    //opt.flags = LEF_NO_RESOLVE_IMPORTS;
+    if (!LeLoad(curOffs.dll_to_load.c_str(), &img, &opt))
+    {
+        fprintf(stdout, "%s\n", img.error.c_str());
+        return 1;
+    }
+
+    HINSTANCE hl = img.hModule;
     if (hl == NULL)
     {
         DWORD errorCode = GetLastError();
-        std::cerr << "LoadLibrary of dsx120 failed with error code: " << errorCode << std::endl;
+        std::cerr << "LoadLibrary of dsx120/Exe failed with error code: " << errorCode << std::endl;
         return -3;
     }
 
 
 
-
-    GetModuleFileNameA(hl, &buffer[0], buffer.size());
-    std::cout << "Loaded dsx120 lib from: " << std::string(&buffer[0]) << std::endl;
+    std::vector<wchar_t> wbuffer(2048);
+    GetModuleFileNameW(hl, &wbuffer[0], wbuffer.size());
+    {
+      std::wcout << L"Loaded "<< curOffs.dll_to_load << L" lib from: " << std::wstring(&wbuffer[0]) << std::endl;
+    }
     std::wcout << "Trying to move to " << data_folder << std::endl;
     res = SetCurrentDirectoryW(data_folder.wstring().c_str());
     if (!res)
@@ -8020,53 +10402,86 @@ int wmain(int argc, wchar_t* argv[])
     }
     void* plucene = GetProcAddress(hl, "?addFontDir@FontSetup@fontaccess@yj@@SAXV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
     printf("Lucene %p\n", plucene);
+    INT_PTR  stoffset = 0x0;
+    if(curOffs.luceneaddr!=0)
+    {
     if (plucene == NULL)
     {
         std::cout << "Could not find Lucene, aborting." << std::endl;
+       
         return -4;
     }
-    INT_PTR  stoffset = (INT_PTR)plucene - curOffs.luceneaddr;
+    stoffset = (INT_PTR)plucene - curOffs.luceneaddr;
+    }
+    else
+    {
+        void* pentry = (void*)img.entryPoint;// GetProcAddress(hl, "entry");
+        if (pentry == nullptr)
+        {
+            std::cout << "Could not find Entry, aborting." << std::endl;
+
+            return -4;
+        }
+        stoffset = (INT_PTR)pentry - curOffs.entry;
+    }
+    printf("Offset is %08llx\n",stoffset);
     globoffs = stoffset;
-    vpcall MakeKindleInfoStorage = (vpcall)(stoffset + curOffs.make_storage);
-    std::string strtokens;
+    /*struct bis
+    {
+        std::string s1;
+        std::string s2;
+    };
+    typedef bis* (__stdcall* bisget)(void);
+    bisget bb = (bisget)(stoffset + 0x140011c20);
+    bis* bbdat = bb();
+    printf("Got bb %p\n",bbdat);
+    std::cout << "bb0 " << bbdat->s1<<std::endl;
+    std::cout << "bb1 " << bbdat->s2 << std::endl;
+    return 0;*/
+    std::string strtokens="";
     if (storage_map.find("495631f2946141093a7e333b85fa1a3d") != storage_map.end())
     {
         printf("Got tokens the basic way\n ");
         strtokens = storage_map["495631f2946141093a7e333b85fa1a3d"];
     }
-    else 
+    if (curOffs.make_storage != 0)
     {
-    patchAMove();
-    void* kinfo = MakeKindleInfoStorage();
-    printf("Kindle storage is %p\n", (void*)kinfo);
-    if (kinfo == nullptr)
-    {
-        std::cout << "Could not get storage" << std::endl;
-        return -4;
-    }
-    ///1009c820
-    unobfhash uno = (unobfhash)(stoffset + curOffs.deobfuscate_storage);
-    QHashData* hdata;
-    uno(kinfo, &hdata);
-    std::cout << "Storage hdata: "  << hdata->numBuckets << " nodesize: " << hdata->nodeSize <<" amount: "<< hdata->size << std::endl;
-    std::map<std::string, std::string> strmap = QHashToMD5Map(hdata);
-    strtokens = strmap["495631f2946141093a7e333b85fa1a3d"];
+        vpcall MakeKindleInfoStorage = (vpcall)(stoffset + curOffs.make_storage);
+       
+        if (strtokens!="")
+        {
+            patchAMove();
+            void* kinfo = MakeKindleInfoStorage();
+            printf("Kindle storage is %p\n", (void*)kinfo);
+            if (kinfo == nullptr)
+            {
+                std::cout << "Could not get storage" << std::endl;
+                return -4;
+            }
+            ///1009c820
+            unobfhash uno = (unobfhash)(stoffset + curOffs.deobfuscate_storage);
+            QHashData* hdata;
+            uno(kinfo, &hdata);
+            std::cout << "Storage hdata: " << hdata->numBuckets << " nodesize: " << hdata->nodeSize << " amount: " << hdata->size << std::endl;
+            std::map<std::string, std::string> strmap = QHashToMD5Map(hdata);
+            strtokens = strmap["495631f2946141093a7e333b85fa1a3d"];
 
-    /*toQString toQ = (toQString)GetProcAddress(hlq, "?fromStdString@QString@@SA?AV1@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
-    fromQString fromQ = (fromQString)GetProcAddress(hlq, "?toStdString@QString@@QBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
-    if (strtokens.empty())
-    {
-        std::string tokens = std::string("kindle.metrics.checksum");
-        getme getVal = (getme)(stoffset + curOffs.get_storage_value);
-        char qtokens[256];
-        void* tknz = toQ(qtokens, tokens); //std::string("kindle.account.tokens"));
-        char qstbufout[256];
-        void* nretout = toQ(qstbufout, std::string(""));
-        getVal(kinfo, nretout, tknz);
-        fromQ(nretout, strtokens);
-        
-    }*/
-    unpatchAMove();
+            /*toQString toQ = (toQString)GetProcAddress(hlq, "?fromStdString@QString@@SA?AV1@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+            fromQString fromQ = (fromQString)GetProcAddress(hlq, "?toStdString@QString@@QBE?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
+            if (strtokens.empty())
+            {
+                std::string tokens = std::string("kindle.metrics.checksum");
+                getme getVal = (getme)(stoffset + curOffs.get_storage_value);
+                char qtokens[256];
+                void* tknz = toQ(qtokens, tokens); //std::string("kindle.account.tokens"));
+                char qstbufout[256];
+                void* nretout = toQ(qstbufout, std::string(""));
+                getVal(kinfo, nretout, tknz);
+                fromQ(nretout, strtokens);
+
+            }*/
+            unpatchAMove();
+        }
     }
     std::cout << "Secret tokens: "<< strtokens << std::endl;
     std::wcout << L"Keeping Kindle runtime cwd at " << data_folder << L" through book processing" << std::endl;
@@ -8077,12 +10492,27 @@ int wmain(int argc, wchar_t* argv[])
     }
     std::vector<std::string> secrets = splitStringBySubstring(strtokens, ",");
  
-
+    if(curOffs.get_plugin_man!=0&& curOffs.load_all!=0)
+    {
     getPluginManager get_pm = (getPluginManager)(stoffset + curOffs.get_plugin_man);
     loadAllStaticModules load_pm = (loadAllStaticModules)(stoffset + curOffs.load_all);
     void* pm = get_pm();
     std::cout << "PluginManager: " << pm << std::endl;
     load_pm(pm);
+    }
+    else
+    {
+        if (curOffs.is_new)
+        {
+            std::cout << "Not initializing plugin. This should not be necessary in new approach, but..." << std::endl;
+      }
+        else
+        {
+            std::cout << "Old approach is used, but get_plugin_man/load_all addresses not set, appp will not work" << std::endl;
+            return -7;
+        }
+
+    }
     initKrfFunctions(&globalKRFContext);
     fs::path default_book_dir = fs::path(localcappdata) / L"Packages" / dat[0].family_name / L"LocalState" / L"Classic" / L"Content";
     if (positional_args.size() >= 1 && positional_args[0] != L"default")
@@ -8214,5 +10644,6 @@ int wmain(int argc, wchar_t* argv[])
  
     std::wcout << L"Restoring original cwd: " << current_dir << std::endl;
     SetCurrentDirectoryW(current_dir.wstring().c_str());
-    return 0;
+    ForceExit(0); //atexits in exe block normal return... 
+    //return 0;
 }
