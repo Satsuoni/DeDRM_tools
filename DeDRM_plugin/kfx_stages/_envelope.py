@@ -82,6 +82,30 @@ def _direct_blobs(value: _ion.IonValue) -> list[bytes]:
     return blobs
 
 
+def _named_page_blobs(value: _ion.IonValue) -> tuple[bytes, bytes] | None:
+    """(iv, ciphertext) resolved by field name, or None for an unnamed struct.
+
+    A short final page has a 16-byte ciphertext as well as a 16-byte IV, so a
+    length-only split cannot tell the two apart (and min/max can pick the same
+    leaf for both).  Named EncryptedPage fields keep their roles regardless of
+    length.
+    """
+    iv: bytes | None = None
+    ct: bytes | None = None
+    for sid, children in value.fields.items():
+        name = _ion.symbol_name(sid)
+        for child in children:
+            if child.type_code not in (_ion._T_BLOB, _ion._T_CLOB) or not child.raw:
+                continue
+            if name == "cipher_iv" and iv is None and len(child.raw) == 16:
+                iv = child.raw
+            elif name == "cipher_text" and ct is None and len(child.raw) >= 16:
+                ct = child.raw
+    if iv is not None and ct is not None:
+        return iv, ct
+    return None
+
+
 def _iter_structs(value: _ion.IonValue):
     if value.type_code == _ion._T_STRUCT:
         yield value
@@ -95,11 +119,13 @@ def _iter_structs(value: _ion.IonValue):
 def envelope_pages(data: bytes) -> list[tuple[bytes | None, bytes]]:
     """[(iv, page)] for every page of an encrypted-envelope component.
 
-    A struct with two or more blob leaves gives a page: the 16-byte leaf is the
-    IV, the long one the ciphertext -- the engine orders them by role, not by
-    position, so we resolve the pair by length.  A single blob leaf that already
-    begins 00 5d is a plain page, iv None.  Bytes that don't parse as an Ion
-    document give [] rather than raising.
+    A struct with named cipher_iv and cipher_text leaves gives a page by role,
+    even when both are 16 bytes for a short final page.  Otherwise a struct with
+    two or more blob leaves gives a page: the 16-byte leaf is the IV, the long
+    one the ciphertext -- the engine orders them by role, not by position, so
+    the unnamed fallback resolves the pair by length.  A single blob leaf that
+    already begins 00 5d is a plain page, iv None.  Bytes that don't parse as an
+    Ion document give [] rather than raising.
     """
     if not data.startswith(ENVELOPE_MAGIC):
         return []
@@ -114,10 +140,15 @@ def envelope_pages(data: bytes) -> list[tuple[bytes | None, bytes]]:
         if value is None:
             continue
         for node in _iter_structs(value):
+            named = _named_page_blobs(node)
+            if named is not None:
+                pages.append(named)
+                continue
             blobs = _direct_blobs(node)
             if len(blobs) >= 2:
-                short, long = min(blobs, key=len), max(blobs, key=len)
-                if len(short) == 16 and len(long) >= 16:
+                ordered = sorted(blobs, key=len)
+                short, long = ordered[0], ordered[-1]
+                if len(short) == 16 and len(long) >= 16 and short is not long:
                     pages.append((short, long))
             elif (
                 len(blobs) == 1

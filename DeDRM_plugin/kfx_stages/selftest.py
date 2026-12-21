@@ -610,6 +610,31 @@ def _section_container(report: Report) -> None:
         report.equal("container", "plain page has no key operand", _envelope.envelope_pages(plain_envelope)[0][0], None)
         report.equal("container", "plain page expands", _envelope.expand_plain_envelope(plain_envelope), plain_payload)
 
+        # a short final page: cipher_iv and cipher_text are both 16 bytes, so the
+        # roles must come from the field names rather than the blob lengths
+        short_iv = bytes(range(16, 32))
+        short_ct = bytes(range(32, 48))
+        for label, fields in (
+            ("cipher_text first", ((_ion.CIPHER_TEXT_SID, _ion_blob(short_ct)), (_ion.CIPHER_IV_SID, _ion_blob(short_iv)))),
+            ("cipher_iv first", ((_ion.CIPHER_IV_SID, _ion_blob(short_iv)), (_ion.CIPHER_TEXT_SID, _ion_blob(short_ct)))),
+        ):
+            named_envelope = _envelope.ENVELOPE_MAGIC + _ion_struct(fields)
+            report.equal(
+                "container",
+                "short named page keeps roles (%s)" % label,
+                _envelope.envelope_pages(named_envelope),
+                [(short_iv, short_ct)],
+            )
+        unnamed_envelope = _envelope.ENVELOPE_MAGIC + _ion_struct([(1, _ion_blob(short_iv)), (2, _ion_blob(short_ct))])
+        unnamed_pages = _envelope.envelope_pages(unnamed_envelope)
+        report.equal("container", "short unnamed page yields one page", len(unnamed_pages), 1)
+        report.check(
+            "container",
+            "short unnamed page keeps two distinct blobs",
+            len(unnamed_pages) == 1 and unnamed_pages[0][0] != unnamed_pages[0][1],
+            "",
+        )
+
         try:
             container.decrypt_container(with_fp, bytes(16))
         except container.ContainerError:
