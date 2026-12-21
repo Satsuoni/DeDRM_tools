@@ -1901,15 +1901,15 @@ class SKeyList(object):
                   curlist.append(bytes.fromhex(skey[1]))
                   self.keycandidates[voucherid]=curlist
   def registerKey(self,key,vouchid,keyid):
-    if self.filename is not None and os.path.isfile(self.filename):
-      if vouchid is not None and vouchid!="" and not vouchid in self.secretkeys:
-        with open(self.filename, "a") as file:
-          file.write("{}$secret_key:{}\n".format(vouchid,key.hex()))
-        self.secretkeys[vouchid]=key
-      if keyid is not None and keyid!="" and not keyid in self.secretkeys:
-        with open(self.filename, "a") as file:
-          file.write("{}$secret_key:{}\n".format(keyid,key.hex()))
-        self.secretkeys[keyid]=key
+    # Cache the derived key in memory only. Earlier this also appended the key to the
+    # user-supplied key file (self.filename); doing so raced with SKeyList.__init__ reading
+    # that same file in other processes (a torn line silently dropped keys or raised
+    # ValueError), breaking concurrent/batch decryption. The write was only a cross-run
+    # cache and nothing depends on it, so it is removed.
+    if vouchid is not None and vouchid!="" and not vouchid in self.secretkeys:
+      self.secretkeys[vouchid]=key
+    if keyid is not None and keyid!="" and not keyid in self.secretkeys:
+      self.secretkeys[keyid]=key
 
 class DrmIonVoucher(object):
     envelope = None
