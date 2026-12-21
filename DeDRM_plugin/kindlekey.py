@@ -521,6 +521,194 @@ _kinf2024MasterKey = None
 def kinf2024MasterKey():
     return _kinf2024MasterKey
 
+
+# the radix-32 alphabets the header blob is pair-encoded with (NOT testMap8)
+KINF2024_HDR_MAPS = [
+    b'9YzAb0Cd1Ef2n5Pr6St7Uvh3Jk4M8WxG',   # testMap6/A32: DSX-era builds (1.1.3824, 1.2.4426)
+    b'n5Pr6St7Uv8Wx9YzAb0Cd1Ef2Gh3Jk4M',   # testMap1: the older generation
+]
+# charMap5, the pair codec of the 2011-2018 containers and of the pre-DSX .kinf2024.  The
+# windows/mac sections below define the same bytes as charMap5; this copy is platform-neutral.
+KINF2024_MAP_CHARMAP5 = b'AzB0bYyCeVvaZ3FfUuG4g-TtHh5SsIiR6rJjQq7KkPpL8lOoMm9Nn_c1XxDdW2wE'
+KINF2024_ID_SEPARATOR = b'+@#$%+'          # decoded from DAT_1829ebec0 / DAT_14348c230
+KINF2024_SALT_MULTIPLIER = 0x6d8           # FUN_180106320 / FUN_1403c1970
+
+
+def _asbytes(x):
+    return x if isinstance(x, bytes) else (x.encode('utf-8') if x is not None else b'')
+
+
+def kinf2024Header(data):
+    """file bytes -> {'map','plain','version','build','cksum','guid','cksum_ok'} or None.
+
+    Two radix-32 header alphabets are in the wild; both use the same fixed public header key
+    (UnprotectHeaderData), so try each and keep the one that yields the tagged fields."""
+    h = data.find(b'#')
+    if h < 0:
+        return None
+    pat = re.compile(br'\[Version:(\d+)\]\[Build:(\d+)\]\[Cksum:([^\]]+)\]\[Guid:([^\]]+)\]',
+                     re.IGNORECASE)
+    for m in KINF2024_HDR_MAPS:
+        enc = decode(data[:h], m)
+        if len(enc) < 32 or len(enc) % 16:
+            continue
+        plain = UnprotectHeaderData(enc)                     # fixed public header key, AES-256-CBC
+        pad = plain[-1]
+        if 1 <= pad <= 16:
+            plain = plain[:-pad]                    # PKCS#7
+        mm = pat.search(plain)
+        if not mm:
+            continue
+        hdr = {'map': m, 'plain': plain,
+               'version': int(mm.group(1)), 'build': mm.group(2),
+               'cksum': mm.group(3).lower(), 'guid': mm.group(4).lower()}
+        hdr['cksum_ok'] = MD5(data[h + 1:]).hex().encode('ascii') == hdr['cksum']
+        return hdr
+    return None
+
+
+def aesCtrDecrypt(key, ctr0, data):
+    """AES-256-CTR over a full 16-byte counter block -- the V1 value layer uses iv(12)||02."""
+    hi, lo = unpack('>QQ', ctr0)
+    ctr = Counter.new(128, initial_value=(hi << 64) | lo)
+    return AES.new(key, AES.MODE_CTR, counter=ctr).decrypt(data)
+
+
+def kinf2024V1Candidates(hdr, userName=b'', idString=b''):
+    """[(what, key32, payload-codec)] for the V1 value layer, most likely first.
+
+    PBKDF2 is asked for 32 bytes rather than the binary's 0x400: PBKDF2 output is a
+    concatenation of whole blocks, so the first 32 bytes are identical either way and 10000
+    iterations over 40 blocks is what made the old .kinf2018 code so slow."""
+    salt = (str(KINF2024_SALT_MULTIPLIER * int(hdr['build'])).encode('ascii') + hdr['guid'])
+    cands = []
+    if userName and idString:
+        digest = SHA256(userName + KINF2024_ID_SEPARATOR + idString)
+        # charMap5 for the pre-DSX (Version 8) containers, testMap8 for the DSX-era ones.
+        order = [(KINF2024_MAP, 'testMap8'), (KINF2024_MAP_CHARMAP5, 'charMap5')]
+        if hdr['version'] != 1:
+            order = order[::-1]
+        for codec, name in order:
+            label = 'PBKDF2-SHA1(' + name + '(SHA256(user+"+@#$%+"+id)), 0x6d8*Build+Guid), 10000 iters'
+            cands.append((label, PBKDF2(encode(digest, codec), salt, count=10000, dkLen=32),
+                          codec))
+    # fallbacks that need no machine-bound identity at all -- the file carries everything
+    cands.append(('PBKDF2-SHA1(guid, 0x6d8*Build+Guid), 10000 iters (no machine identity)',
+                  PBKDF2(hdr['guid'], salt, count=10000, dkLen=32), KINF2024_MAP_CHARMAP5))
+    cands.append(('SHA256(guid)', SHA256(hdr['guid']), KINF2024_MAP))
+    return cands
+
+
+def kinf2024CodecText(text, alphabet):
+    """True if every byte of `text` is a character of the pair codec `alphabet`.  The encoded
+    form is 100% printable, so printability cannot tell codec text from garbage -- this can."""
+    alpha = set(alphabet)
+    return bool(text) and all(c in alpha for c in text)
+
+
+def _printableCount(b):
+    return sum(1 for c in b if 32 <= c < 127 or c in (9, 10, 13))
+
+
+def getDBfromFile2024V1(kInfoFile, volumeSerial=None, userName=None, idString=None,
+                       printit=True):
+    """A .kinf2024 whose header says Version 1 or 8 -> {name: plaintext}.
+
+    No CNG, no TPM, no master key: the key material travels inside the file (Build + Guid)
+    together with the Windows login name and the DECIMAL volume serial -- the same string the
+    ObfuscatorV1 keys come from, so -V/--volume-serial supplies both at once.  On another
+    machine pass userName/idString (str or bytes) explicitly."""
+    with open(kInfoFile, 'rb') as fh:
+        data = fh.read()
+    recs = kinf2024Records(data)
+    hdr = kinf2024Header(data)
+    if hdr is None:
+        print('.kinf2024: header did not parse -- cannot build the V1 entry key')
+        return {}
+    if printit:
+        print('.kinf2024 header: Version:%d Build:%s Guid:%s, Cksum %s the body md5'
+              % (hdr['version'], hdr['build'].decode('ascii'), hdr['guid'].decode('ascii'),
+                 'matches' if hdr['cksum_ok'] else 'does not match'))
+
+    keys = None
+    if volumeSerial is not None:
+        keys = obfKeysFromVolumeSerial(volumeSerial)
+        if idString is None:
+            idString = '%u' % (int(volumeSerial) & 0xffffffff)
+    if keys is None:
+        keys = kinf2024RecoverKeys(recs)
+    if keys is None:
+        keys = obfKeysFromDwKey(KINF2024_DWKEY)
+        print('.kinf2024: could not recover the ObfuscatorV1 keys from the records; using the '
+              'reference-device dwF3_key=%d. Pass the volume serial if this is another machine.'
+              % KINF2024_DWKEY)
+    if userName is None and iswindows:
+        userName = GetUserName()
+    if idString is None and iswindows:
+        idString = GetIDString()
+    userName, idString = _asbytes(userName), _asbytes(idString)
+
+    cands = kinf2024V1Candidates(hdr, userName, idString)
+    if printit:
+        for what, k, _c in cands:
+            print('  V1 key candidate %-72s = %s' % (what, k[:16].hex()))
+
+    namehashmap = {encodeHash(n, KINF2024_MAP): n for n in KINF2024_NAMES}
+    DB = {}
+    how = {}
+    failed = []
+    for rec in recs:
+        try:
+            keytext, valtext = kinf2024DecodeRecord(rec, keys)
+        except (DrmException, ValueError, IndexError):
+            continue
+        vb = decode(valtext.encode('latin1'), KINF2024_MAP)
+        if len(vb) < 13:
+            continue
+        for what, k, codec in cands:
+            # (a) the GCM framing: nonce(12) || ciphertext || tag(16).  Self-checking, so try
+            #     it first -- some V1-era files do carry a tag.
+            pt = aesGcmDecrypt(k, vb) if len(vb) >= 28 else b''
+            if pt:
+                how[what] = 'GCM'
+                break
+            # (b) the tagless framing: iv(12) || ciphertext, CTR from iv || 00 00 00 02, and
+            #     the CTR output is itself codec text.
+            raw = aesCtrDecrypt(k, vb[:12] + b'\x00\x00\x00\x02', vb[12:])
+            again = decode(raw, codec)
+            decoded = kinf2024CodecText(raw, codec) or _printableCount(again) > _printableCount(raw)
+            best = again if decoded else raw
+            if best and _printableCount(best) * 10 >= len(best) * 9:
+                pt = best
+                how[what] = 'CTR+' + ('testMap8' if codec == KINF2024_MAP else 'charMap5')
+                break
+        else:
+            failed.append(keytext)
+            continue
+        DB[namehashmap.get(keytext.encode('latin1'), keytext.encode('latin1'))] = pt
+
+    if not DB:
+        print('No .kinf2024 entry opened through the V1 path -- wrong user name or volume '
+              'serial (pass -V, or userName/idString).')
+        return {}
+    if failed and printit:
+        print('  %d of %d values no candidate key opened' % (len(failed), len(recs)))
+    # the account secret slot moved: kindle.account.tokens (pre-DSX) <-> kindle.metrics.checksum
+    opened = len(DB)
+    for a, b in ((b'kindle.account.tokens', b'kindle.metrics.checksum'),
+                 (b'kindle.metrics.checksum', b'kindle.account.tokens')):
+        if a in DB and b not in DB:
+            DB[b] = DB[a]
+            if printit:
+                print('  account secret: %r aliased to %r' % (a, b))
+    if printit:
+        print('Decrypted .kinf2024 (V1, Version:%d): %d of %d entries, %s, ObfuscatorV1 '
+              'dwF3_key=%d dwF2_key=%d'
+              % (hdr['version'], opened, len(recs),
+                 '; '.join(sorted(set(how.values()))) or 'no entries',
+                 keys['dwF3Key'], keys['dwF2Key']))
+    return DB
+
 # Routines unique to Mac and PC
 def getDBfromFile2024(kInfoFile, master32=None, saltFile=None, blobFile=None,
                      volumeSerial=None):
@@ -534,6 +722,16 @@ def getDBfromFile2024(kInfoFile, master32=None, saltFile=None, blobFile=None,
     with open(kInfoFile, 'rb') as fh:
         data = fh.read()
     recs = kinf2024Records(data)
+
+    # The header says which value layer the container was written with.  Only Version 2 is the
+    # TPM/GCM path below; Version 1 (DSX-era, TPM disabled) and Version 8 (pre-DSX Kindle for
+    # PC 2.x) are the GUID/PBKDF2 path, which needs no master key at all.
+    hdr = kinf2024Header(data)
+    if hdr is not None and hdr['version'] != 2:
+        db = getDBfromFile2024V1(kInfoFile, volumeSerial=volumeSerial)
+        # worth retrying through the GCM path only if a master key was actually handed to us
+        if db or not master32:
+            return db
 
     # The F3/F2 keys come from the device's volume serial, not from the file.  Prefer an
     # explicit serial, else recover them from the records, else fall back to the reference
@@ -629,7 +827,7 @@ def getDBfromFile2024(kInfoFile, master32=None, saltFile=None, blobFile=None,
                 registration_dsn = recover_registration_dsn(kInfoFile)
                 if registration_dsn:
                     DB[b'DSN'] = registration_dsn
-                    print('MSIX Kindle DSN recovered from registration_data (content suppressed)')
+                    print('MSIX Kindle DSN recovered from registration_data {}'.format(DB[b'DSN']))
                 else:
                     print('MSIX Kindle DSN unavailable from registration_data')
             except Exception as e:
@@ -829,7 +1027,7 @@ if iswindows:
                     raw = string_at(out, cbres.value)
                     # the unwrap leaves the 32-byte key followed by zero padding
                     if len(raw) >= 32:
-                        print('CNG storage master unwrapped (content suppressed)')
+                        print('CNG storage master unwrapped {}'.format(raw[:32].hex()))
                         return raw[:32]
                     print('NCryptDecrypt returned only %d bytes' % len(raw))
                 finally:
@@ -895,6 +1093,16 @@ if iswindows:
             if os.path.isfile(kinfopath):
                 found = True
                 print('Found K4PC 1.25+ kinf2018 file: ' + kinfopath)
+                kInfoFiles.append(kinfopath)
+
+            # look for the non-MSIX .kinf2024: the pre-DSX Kindle for PC 2.x container
+            # (header Version:8, charMap5 payload) and the DSX-era one written with the TPM
+            # disabled (Version:1, testMap8).  getDBfromFile2024 picks the value layer out of
+            # the header, so both land here and both open.
+            kinfopath = path +'\\Amazon\\Kindle\\storage\\.kinf2024'
+            if os.path.isfile(kinfopath):
+                found = True
+                print('Found K4PC .kinf2024 file: ' + kinfopath)
                 kInfoFiles.append(kinfopath)
             kinfodir = path +'\\Packages\\AMZNKindle.AmazonKindleReadingApp_m1sc522ngdk36\\LocalState\\Classic\\Data\\storage\\'
             if os.path.isdir(kinfodir):
@@ -1650,6 +1858,12 @@ def usage(progname):
     print("                              PowerShell (Get-Volume -DriveLetter C).SerialNumber")
     print("  --dump-master FILE          Write the master key recovered from main_shared.blob to")
     print("                              FILE so later runs can use -m without the CNG key.")
+    print("A .kinf2024 whose header says Version 1 (TPM disabled) or Version 8 (the pre-DSX")
+    print("  \\Amazon\\Kindle\\storage\\.kinf2024 of Kindle for PC 2.x) needs no master key at")
+    print("  all: its entry key comes from the Build+Guid in the file header plus the Windows")
+    print("  login name and the volume serial -- so -V doubles as the id string for those files,")
+    print("  and on the machine itself everything is picked up automatically.  The payload codec")
+    print("  (charMap5 for Version 8, testMap8 for Version 1) is decided by trial.")
 
 
 def cli_main():

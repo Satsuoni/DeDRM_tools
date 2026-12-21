@@ -715,3 +715,529 @@ std::map<std::string, std::string> decryptKinStorage(const fs::path& kinfPath,
     return out;
 }
 
+// ==================================================================================
+//  Mode 1 -- the GUID-based path (SecureStorageEncryptionV1, 0x1801035d0)
+//
+//  Only the ObfuscatorV1 record framing is shared with the V2 path above: the file
+//  obfuscator is ObfuscatorV1 in both modes (SecureStorageFileObjCtor_1800dfe30 ->
+//  FUN_180100f80 -> SecureStorageFileObfuscatorV1Ctor_18011c5b0), it is the value layer
+//  that changes. V1 has no CNG/TPM input at all -- KatxopoSecureStorageMapOpen_1800a21b0
+//  branches on the first DWORD of the header at 0x1800a2640 and for mode 1 passes a
+//  std::string by value to SecureStorageEncryptionV1Ctor_1801035d0, which stores it at
+//  +0x10. That string is the lower-case, brace-included GUID text produced by
+//  GuidToLowerString_1800a89d0 (StringFromGUID2 -> WideCharToMultiByte(CP_UTF8) -> tolower),
+//  i.e. every bit of the V1 key material travels inside the file, under the fixed public
+//  header key. That is what makes a mode-1 .kinf2024 readable on a box with no TPM.
+// ==================================================================================
+namespace {
+
+// A32 -- the header alphabet, GetObfuscationAlphabet32_180071ce0 @ 0x1829e6688 (== kindlekey
+// testMap6). Radix 0x20 pair codec, same shape as the A64 codec used for the records.
+const char* const kA32Alphabet = "9YzAb0Cd1Ef2n5Pr6St7Uvh3Jk4M8WxG";
+
+// charMap5 -- the payload alphabet of the older .kinf2018 generation, still referenced by
+// the V1 key setup (the password is the SHA-256 of the machine identity re-encoded with it).
+const char* const kCharMap5 = "AzB0bYyCeVvaZ3FfUuG4g-TtHh5SsIiR6rJjQq7KkPpL8lOoMm9Nn_c1XxDdW2wE";
+
+// testMap1 -- the *other* radix-32 header alphabet (kindlekey.py testMap1, K4PC 1.9.0). Older
+// containers header their blob with this one instead of A32; both decode with the same pair
+// code and the same PBKDF2/AES-CBC header key, so kinfReadHeaderV1 tries A32 first and this
+// one second.
+const char* const kA32AlphabetOld = "n5Pr6St7Uv8Wx9YzAb0Cd1Ef2Gh3Jk4M";
+
+// Pair codec of arbitrary radix, both directions:
+//   encode  c0 = alphabet[(v ^ 0x80) / L]   c1 = alphabet[v % L]
+//   decode  v  = ((index(c0) * L) ^ 0x80) & 0xFF + index(c1)
+std::vector<uint8_t> pairDecode(const std::string& text, const char* alphabet) {
+    const std::string A(alphabet);
+    const size_t L = A.size();
+    std::vector<uint8_t> out;
+    for (size_t i = 0; i + 1 < text.size(); i += 2) {
+        const size_t hi = A.find(text[i]);
+        const size_t lo = A.find(text[i + 1]);
+        if (hi == std::string::npos || lo == std::string::npos) break;
+        out.push_back(static_cast<uint8_t>((((hi * L) ^ 0x80) & 0xFF) + lo));
+    }
+    return out;
+}
+
+std::string pairEncode(const std::vector<uint8_t>& bytes, const char* alphabet) {
+    const std::string A(alphabet);
+    const size_t L = A.size();
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (uint8_t v : bytes) {
+        out += A[(v ^ 0x80) / L];
+        out += A[v % L];
+    }
+    return out;
+}
+
+std::vector<uint8_t> bytesOf(const std::string& s) {
+    return std::vector<uint8_t>(s.begin(), s.end());
+}
+
+// ---------------------------------------------------------------- HMAC-SHA1 / PBKDF2
+// The V2 path only needed HKDF-SHA256; the V1 header and entry keys are PBKDF2-HMAC-SHA1.
+std::vector<uint8_t> hmacSha1(const uint8_t* key, size_t klen, const uint8_t* msg, size_t mlen) {
+    uint8_t k[64] = {0};
+    if (klen > 64) { const auto d = sha1(key, klen); std::memcpy(k, d.data(), d.size()); }
+    else std::memcpy(k, key, klen);
+    uint8_t ipad[64], opad[64];
+    for (int i = 0; i < 64; i++) { ipad[i] = static_cast<uint8_t>(k[i] ^ 0x36); opad[i] = static_cast<uint8_t>(k[i] ^ 0x5c); }
+    std::vector<uint8_t> inner(msg, msg + mlen);
+    inner.insert(inner.begin(), ipad, ipad + 64);
+    const auto di = sha1(inner.data(), inner.size());
+    std::vector<uint8_t> outer(opad, opad + 64);          // opad-key first, digest second
+    outer.insert(outer.end(), di.begin(), di.end());
+    const auto do_ = sha1(outer.data(), outer.size());
+    return std::vector<uint8_t>(do_.begin(), do_.end());
+}
+
+std::vector<uint8_t> pbkdf2Sha1(const std::vector<uint8_t>& P, const std::vector<uint8_t>& S,
+                                uint32_t c, size_t dkLen) {
+    std::vector<uint8_t> dk;
+    for (uint32_t i = 1; dk.size() < dkLen; i++) {
+        const uint8_t be[4] = { static_cast<uint8_t>(i >> 24), static_cast<uint8_t>(i >> 16),
+                                static_cast<uint8_t>(i >> 8),  static_cast<uint8_t>(i) };
+        std::vector<uint8_t> blk(S);
+        blk.insert(blk.end(), be, be + 4);
+        auto u = hmacSha1(P.data(), P.size(), blk.data(), blk.size());
+        std::vector<uint8_t> t = u;
+        for (uint32_t k = 1; k < c; k++) {
+            u = hmacSha1(P.data(), P.size(), u.data(), u.size());
+            for (size_t j = 0; j < t.size(); j++) t[j] = static_cast<uint8_t>(t[j] ^ u[j]);
+        }
+        dk.insert(dk.end(), t.begin(), t.end());
+    }
+    dk.resize(dkLen);
+    return dk;
+}
+
+// ---------------------------------------------------------------- AES-256 inverse cipher
+// Aes256 above only encrypts (GCM needs just the forward direction). The header blob is
+// AES-256-CBC, so build the inverse cipher from the same round-key schedule: the inverse
+// S-box is the inverse permutation of Aes256::sb, no second algebraic construction needed.
+struct Aes256Inv {
+    Aes256 enc;
+    uint8_t rsb[256] = {0};
+
+    explicit Aes256Inv(const uint8_t* key) {
+        enc.setKey(key);
+        for (int i = 0; i < 256; i++) rsb[enc.sb[i]] = static_cast<uint8_t>(i);
+    }
+
+    static uint8_t gmul8(uint8_t a, uint8_t b) {
+        uint8_t r = 0;
+        for (int i = 0; i < 8; i++) {
+            if (b & 1) r ^= a;
+            const uint8_t hi = a & 0x80;
+            a = static_cast<uint8_t>(a << 1);
+            if (hi) a ^= 0x1b;
+            b = static_cast<uint8_t>(b >> 1);
+        }
+        return r;
+    }
+
+    void addRoundKey(uint8_t* s, int r) const {
+        for (int c = 0; c < 4; c++) {
+            const uint32_t w = enc.rk[r * 4 + c];
+            s[4*c]   ^= static_cast<uint8_t>(w >> 24);
+            s[4*c+1] ^= static_cast<uint8_t>(w >> 16);
+            s[4*c+2] ^= static_cast<uint8_t>(w >> 8);
+            s[4*c+3] ^= static_cast<uint8_t>(w);
+        }
+    }
+    void invSubBytes(uint8_t* s) const { for (int i = 0; i < 16; i++) s[i] = rsb[s[i]]; }
+    static void invShiftRows(uint8_t* s) {
+        uint8_t t[16];
+        std::memcpy(t, s, 16);
+        for (int r = 1; r < 4; r++)
+            for (int c = 0; c < 4; c++) s[4*c + r] = t[4*((c - r + 4) % 4) + r];
+    }
+    static void invMixColumns(uint8_t* s) {
+        for (int c = 0; c < 4; c++) {
+            const uint8_t a0 = s[4*c], a1 = s[4*c+1], a2 = s[4*c+2], a3 = s[4*c+3];
+            s[4*c]   = gmul8(a0,14) ^ gmul8(a1,11) ^ gmul8(a2,13) ^ gmul8(a3, 9);
+            s[4*c+1] = gmul8(a0, 9) ^ gmul8(a1,14) ^ gmul8(a2,11) ^ gmul8(a3,13);
+            s[4*c+2] = gmul8(a0,13) ^ gmul8(a1, 9) ^ gmul8(a2,14) ^ gmul8(a3,11);
+            s[4*c+3] = gmul8(a0,11) ^ gmul8(a1,13) ^ gmul8(a2, 9) ^ gmul8(a3,14);
+        }
+    }
+    void decryptBlock(const uint8_t* in, uint8_t* out) const {
+        uint8_t s[16];
+        std::memcpy(s, in, 16);
+        addRoundKey(s, 14);
+        for (int r = 13; r >= 1; r--) { invShiftRows(s); invSubBytes(s); addRoundKey(s, r); invMixColumns(s); }
+        invShiftRows(s); invSubBytes(s); addRoundKey(s, 0);
+        std::memcpy(out, s, 16);
+    }
+};
+
+// AES-256-CBC decrypt of a whole buffer, PKCS#7 removed. Throws on a non-block length or
+// obviously bad padding.
+std::vector<uint8_t> aesCbcDecryptPkcs7(const uint8_t key[32], const uint8_t iv[16],
+                                        const std::vector<uint8_t>& ct) {
+    if (ct.empty() || ct.size() % 16) throw std::runtime_error("CBC input is not a multiple of 16 bytes");
+    Aes256Inv dec(key);
+    std::vector<uint8_t> pt(ct.size()), blk(16);
+    uint8_t cur[16];
+    std::memcpy(cur, iv, 16);
+    for (size_t off = 0; off < ct.size(); off += 16) {
+        dec.decryptBlock(&ct[off], blk.data());
+        for (int i = 0; i < 16; i++) pt[off + i] = static_cast<uint8_t>(blk[i] ^ cur[i]);
+        std::memcpy(cur, &ct[off], 16);
+    }
+    const uint8_t pad = pt.back();
+    if (!pad || pad > 16 || pad > pt.size()) return pt;   // leave as-is; caller prints it anyway
+    for (uint8_t i = 0; i < pad; i++)
+        if (pt[pt.size() - 1 - i] != pad) { pt.pop_back(); return pt; }
+    pt.resize(pt.size() - pad);
+    return pt;
+}
+
+// AES-256-CTR with a full-width big-endian counter -- the substitution kindlekey.py uses for
+// the tagless .kinf2018 values: iv = nonce(12) || 00 00 00 02, i.e. the GCM counter block of
+// a 12-byte IV after the first (tag) block has been consumed.
+std::vector<uint8_t> aesCtr(const uint8_t key[32], const uint8_t ctr0[16],
+                            const uint8_t* in, size_t len) {
+    Aes256 enc;
+    enc.setKey(key);
+    std::vector<uint8_t> out(len);
+    uint8_t ctr[16], ks[16];
+    std::memcpy(ctr, ctr0, 16);
+    for (size_t off = 0; off < len; off += 16) {
+        enc.encryptBlock(ctr, ks);
+        for (int i = 15; i >= 0; i--) if (++ctr[i]) break;
+        const size_t n = std::min<size_t>(16, len - off);
+        for (size_t i = 0; i < n; i++) out[off + i] = static_cast<uint8_t>(in[off + i] ^ ks[i]);
+    }
+    return out;
+}
+
+std::string toLowerAscii(std::string s) {
+    for (char& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return s;
+}
+
+// "[Version:%1][Build:%2][Cksum:%3][Guid:%4]" -- the template at 0x1829eb540.
+bool scanTaggedField(const std::string& s, const std::string& tag, std::string& out) {
+    const std::string open = "[" + tag + ":";
+    const size_t a = s.find(open);
+    if (a == std::string::npos) return false;
+    const size_t b = s.find(']', a + open.size());
+    if (b == std::string::npos) return false;
+    out = s.substr(a + open.size(), b - a - open.size());
+    return true;
+}
+
+size_t countPrintable(const std::string& s) {
+    size_t ok = 0;
+    for (unsigned char c : s)
+        if ((c >= 0x20 && c < 0x7f) || c == '\0' || c == '\n' || c == '\r' || c == '\t') ok++;
+    return ok;
+}
+
+// True when `s` is entirely made of characters of a pair codec's alphabet and has even length,
+// i.e. it is still encoded text rather than the plaintext. Needed because the encoded form is
+// 100% printable, so a printable-ratio test alone can never prefer the decoded form.
+bool looksLikeCodecText(const std::string& s, const char* alphabet) {
+    if (s.empty() || s.size() % 2) return false;
+    const std::string A(alphabet);
+    for (char c : s) if (A.find(c) == std::string::npos) return false;
+    return true;
+}
+
+std::string preview(const std::string& s, size_t n = 72) {
+    std::string p;
+    for (size_t i = 0; i < s.size() && p.size() < n; i++) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c >= 0x20 && c < 0x7f) p += static_cast<char>(c);
+        else if (c == '\0') p += "\\0";
+        else { char b[8]; snprintf(b, sizeof b, "\\x%02x", c); p += b; }
+    }
+    if (p.size() >= n && s.size() > n) p += "...";
+    return p;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------ V1 public API
+KinV1Header kinfReadHeaderV1(const fs::path& kinfPath, bool print) {
+    const std::string file = readFile(kinfPath);
+    const size_t hash = file.find('#');
+    if (hash == std::string::npos) throw std::runtime_error("no '#' header terminator in container");
+
+    KinV1Header h;
+    h.a32Text = file.substr(0, hash);
+
+    // 224 characters -> 112 bytes -> 7 AES blocks. Two radix-32 header alphabets are in the
+    // wild: A32 (the 1.3824 build, @0x1829e6688) and testMap1 (the older generation, K4PC
+    // 1.9.0). Same pair code, same PBKDF2/AES-CBC header key, so try A32 and fall back.
+    // UnprotectHeaderData: PBKDF2-HMAC-SHA1("header_key_data", "HEADER.2011", 128) split into
+    // key(32) || iv(16). kindlekey.py asks for 256 bytes; the first 48 are the same either way.
+    const std::vector<uint8_t> kiv =
+        pbkdf2Sha1(bytesOf("header_key_data"), bytesOf("HEADER.2011"), 128, 64);
+    const char* alpha = kA32Alphabet;
+    std::vector<uint8_t> enc = pairDecode(h.a32Text, alpha);
+    if (enc.size() < 16) throw std::runtime_error("header blob is too short");
+    std::vector<uint8_t> hdr = aesCbcDecryptPkcs7(kiv.data(), kiv.data() + 32, enc);
+    h.plain.assign(hdr.begin(), hdr.end());
+
+    h.parsed = scanTaggedField(h.plain, "Version", h.version) &&
+               scanTaggedField(h.plain, "Build",   h.build)   &&
+               scanTaggedField(h.plain, "Cksum",   h.cksum)   &&
+               scanTaggedField(h.plain, "Guid",    h.guid);
+    if (!h.parsed) {
+        alpha = kA32AlphabetOld;
+        enc = pairDecode(h.a32Text, alpha);
+        hdr = aesCbcDecryptPkcs7(kiv.data(), kiv.data() + 32, enc);
+        h.plain.assign(hdr.begin(), hdr.end());
+        h.parsed = scanTaggedField(h.plain, "Version", h.version) &&
+                   scanTaggedField(h.plain, "Build",   h.build)   &&
+                   scanTaggedField(h.plain, "Cksum",   h.cksum)   &&
+                   scanTaggedField(h.plain, "Guid",    h.guid);
+    }
+    h.guidLower = toLowerAscii(h.guid);   // GuidToLowerString_1800a89d0
+
+    // The header carries the MD5 of the body, which is everything after the '#'.
+    const std::string body = file.substr(hash + 1);
+    h.cksumOk = (md5Hex(body) == toLowerAscii(h.cksum));
+
+    if (print) {
+        printf("--- .kinf2024 header (%s) ------------------------------\n", kinfPath.string().c_str());
+        printf("  encoded : %zu chars over radix-%zu alphabet \"%s\"\n",
+               h.a32Text.size(), std::string(alpha).size(), alpha);
+        printf("  blob    : %zu bytes -> AES-256-CBC, PBKDF2-SHA1(\"header_key_data\",\"HEADER.2011\",128)\n",
+               enc.size());
+        printf("  plain   : %s\n", h.plain.c_str());
+        if (h.parsed) {
+            printf("  Version : %s\n", h.version.c_str());
+            printf("  Build   : %s\n", h.build.c_str());
+            printf("  Cksum   : %s  (%s body md5 %s)\n", h.cksum.c_str(),
+                   h.cksumOk ? "OK, matches" : "MISMATCH, expected", md5Hex(body).c_str());
+            printf("  Guid    : %s\n", h.guid.c_str());
+            printf("  Guid->V1 key string (GuidToLowerString_1800a89d0): \"%s\"\n", h.guidLower.c_str());
+        } else {
+            printf("  header did not parse -- wrong header key, or this file is not a .kinf2024\n");
+        }
+        printf("---------------------------------------------------------------\n");
+    }
+    return h;
+}
+
+std::vector<uint8_t> kinfV1EntryKey(const KinV1Header& h, const std::string& userName,
+                                    const std::string& idString) {
+    // salt = decimal(0x6d8 * Build) + the GUID text, exactly as the .kinf2018 code builds it
+    // from the header fields. Confirmed unchanged for a Version:8 container (Build 70987 ->
+    // "124369224{a9cc397a-...}").
+    unsigned long build = 0;
+    try { build = std::stoul(h.build); } catch (...) {}
+    const std::string salt = std::to_string(0x6d8UL * build) + h.guid;
+
+    // password = charMap5( SHA256( user + "+@#$%+" + idString ) ). `idString` is kindlekey.py's
+    // GetIDString(), which is just GetVolumeSerialNumber() -- the decimal volume serial, the same
+    // string the ObfuscatorV1 keys come from, so recovering dwF3_key already narrows it to ~597
+    // candidates. `user` is the Windows login name (GetUserName(), non-ASCII folded to U+FFFD);
+    // see dsx_win_identity.hpp. When neither is known, fall back to the only identity the file
+    // itself carries.
+    std::string passwd;
+    if (!userName.empty() && !idString.empty()) {
+        const std::string id = userName + "+@#$%+" + idString;
+        const auto d = sha256(reinterpret_cast<const uint8_t*>(id.data()), id.size());
+        passwd = pairEncode(std::vector<uint8_t>(d.begin(), d.end()), kCharMap5);
+    } else {
+        passwd = h.guidLower;
+    }
+    // 0x400 bytes requested, first 32 used -- same shape as the old code's PBKDF2 call.
+    return pbkdf2Sha1(bytesOf(passwd), bytesOf(salt), 10000, 0x400);
+}
+
+// The DSX-era (Kindle for PC 1.2.x / Katxopo) V1 key schedule, read directly out of
+// FUN_180106320, which the SecureStorageEncryptionV1 ctor (0x1801035d0) calls:
+//
+//   PBKDF2-HMAC-SHA1( P, S, iter = 10000, dkLen = 0x400 ) -> 0x400 bytes at V1+0xa0
+//     S = decimal(0x6d8 * version) + <GUID text at V1+0x10>
+//         version = vtable slot +0x08 = SspGetVersion_180ec6b60, i.e. the app build number: it
+//         is the same number the header's Build field carries (.kinf2024_legacy: 4370, matching
+//         its own build_version entry "9.9.9.4370"; the 1.3824 DLL reports 0x1109 = 4361).
+//     P = SsbCodecBytesToString( SHA256( strA + <literal> + strB ) )   [FUN_180106130]
+//         strA = slot +0x28 = SspGetQBytesAt18_180ec7050 (params+0x18, from static QString
+//                DAT_18383d958 through FUN_180095400 -- the GetUserName()/U+FFFD folding)
+//         strB = slot +0x18 = SspGetVolumeSerialQBytes_180ec6b70 (decimal volume serial)
+//         <literal> is XOR-decoded at run time into DAT_1838e47a8 (DAT_1447bf848 in 1.2.4426);
+//                decoded from the blob at DAT_1829ebec0 / DAT_14348c230 with seed
+//                (0x76437309 - 19253) * -0x7cc7c38d = 0x0fe0943c over 2 dwords it is "+@#$%+",
+//                exactly the separator kindlekey.py uses.
+//         SHA256 = FUN_1800fbb10, codec = FUN_180104d10 = SsbCodecAlloc(_,1)+SsbCodecBytesToString,
+//                which resolves to testMap8 (kA64Alphabet): FUN_1403bdb20 returns the string at
+//                0x14348c1a8 = "9YzAb0Cd1Ef2n5Pr6St7Uvh3Jk4M8WxG" (testMap6, the header codec)
+//                and FUN_1403bdc80 returns 0x14348c1d0 = testMap8. Those two are the ONLY
+//                pair-codec alphabets in the binary -- charMap5, charMap2 and testMap1 do not
+//                occur anywhere in 1.2.4426 or 1.1.3824.
+//         PBKDF2 = FUN_1811783a0 / FUN_1418901b0.
+//
+// 1.2.4426 adds one step the 1.1.3824 DLL does not have: right after PBKDF2, the first 8 bytes
+// at V1+0xa0 are XORed with a mask derived from the module base --
+//   u25 = (PEB->ImageBaseAddress ^ 0x140000000) * -0x61c8864680b583eb;  u27 = (u25>>32) ^ u25;
+//   key[0..3] ^= u27, key[4..7] ^= (u25>>32)
+// which is zero whenever the image sits at its preferred base 0x140000000 (the case that wrote
+// these files), so the stored data corresponds to the unmasked key.
+//
+// Everything else (10000 iterations, 0x400 output, first 32 bytes as the AES-256 key, salt shape)
+// is identical to the older scheme, which is why the same code opens .kinf2024_291 (Version:8,
+// Build 70987) but not .kinf2024_legacy (Version:1, Build 4370).
+std::vector<uint8_t> kinfV1EntryKey(const KinV1Header& h,
+                                    const std::string& userName,
+                                    const std::string& idString,
+                                    unsigned long version,
+                                    const char* codec) {
+    unsigned long v = version;
+    if (v == 0) { try { v = std::stoul(h.build); } catch (...) {} }
+    const std::string salt = std::to_string(0x6d8UL * v) + h.guid;
+
+    std::string passwd;
+    if (!userName.empty() && !idString.empty()) {
+        const std::string id = userName + "+@#$%+" + idString;
+        const auto d = sha256(reinterpret_cast<const uint8_t*>(id.data()), id.size());
+        passwd = pairEncode(std::vector<uint8_t>(d.begin(), d.end()), codec ? codec : kCharMap5);
+    } else {
+        passwd = h.guidLower;
+    }
+    return pbkdf2Sha1(bytesOf(passwd), bytesOf(salt), 10000, 0x400);
+}
+
+std::map<std::string, std::string> decryptKinStorageV1(const fs::path& kinfPath,
+                                                       const std::string& userName,
+                                                       const std::string& idString,
+                                                       uint32_t serial, bool print) {
+    const KinV1Header h = kinfReadHeaderV1(kinfPath, print);
+    const std::string file = readFile(kinfPath);
+
+    // KatxopoSecureStorageMapOpen_1800a21b0 branches on a DWORD of the parsed header at
+    // 0x1800a21e0 (CMP [RSP+0x6C],0x1): fall through at 0x1800a21e9 builds the mode-1 object
+    // (SecureStorageEncryptionV1Ctor_1801035d0 called at 0x1800a231e), JNZ 0x1800a21f0 reaches
+    // SecureStorageEncryptionV2Ctor_180108290 at 0x1800a21fe. The 1.2.4426 build has the same
+    // factory unflattened (FUN_1403b78d0): param_3 == 1 -> SecureStorageEncryptionV1 (0x4a0-byte
+    // object, FUN_1403bec20), 0 and 2 -> FUN_1403c2e00 (0xa0 bytes), and param_3 is the header's
+    // Version field -- .kinf2024_legacy says Version:1 and gets the V1 object. A Version:8
+    // container (.kinf2024_291, Kindle for PC 2.8.2) is a different binary and also lands on the
+    // V1 value layer.
+
+    // The record framing is ObfuscatorV1 in both modes, so the F3/F2 keys come from the same
+    // place: the volume serial when it is known, otherwise recovered from the container.
+    const ObfV1Keys keys = serial ? obfKeysFromVolumeSerial(serial)
+                                  : kinf2024RecoverKeys(splitRecords(file));
+
+    // The entry-key derivation differs between generations, so carry a short list of candidates
+    // and let the plaintext decide. Each candidate also names the payload codec that undoes the
+    // 2-chars-per-byte re-encoding of the ciphertext: charMap5 for the 2011-2018 containers and
+    // testMap8 (kA64Alphabet) for the Katxopo ones -- those are the only two pair-codec
+    // alphabets present in the DSX binaries (testMap6 and testMap8 at 0x1829e6690/0x1829e66c0 in
+    // 1.1.3824, 0x14348c1a8/0x14348c1d0 in 1.2.4426; charMap5, charMap2 and testMap1 do not
+    // occur at all), and the codec object built by SsbCodecAlloc(_,1) for the password resolves
+    // to testMap8 (FUN_1403bdb20 / FUN_1403bdc80 in 1.2.4426).
+    struct Cand { std::string what; std::vector<uint8_t> key; const char* payload; const char* payloadName; };
+    std::vector<Cand> cands;
+    if (!userName.empty() && !idString.empty()) {
+        Cand c;
+        c.what = "PBKDF2-SHA1(charMap5(SHA256(user+\"+@#$%+\"+id)), 0x6d8*Build+Guid), 10000 iters";
+        c.key = kinfV1EntryKey(h, userName, idString);
+        c.payload = kCharMap5;
+        c.payloadName = "charMap5";
+        cands.push_back(c);
+        c.what = "PBKDF2-SHA1(testMap8(SHA256(user+\"+@#$%+\"+id)), 0x6d8*Build+Guid), 10000 iters";
+        c.key = kinfV1EntryKey(h, userName, idString, 0, kA64Alphabet);
+        c.payload = kA64Alphabet;
+        c.payloadName = "testMap8";
+        cands.push_back(c);
+    }
+    {
+        Cand c;
+        c.what = "PBKDF2-SHA1(guidLower, 0x6d8*Build+Guid), 10000 iters (no machine identity)";
+        c.key = kinfV1EntryKey(h, "", "");
+        c.payload = kCharMap5;
+        c.payloadName = "charMap5";
+        cands.push_back(c);
+    }
+    {
+        Cand c;
+        c.what = "SHA256(guidLower)";
+        const auto d = sha256(reinterpret_cast<const uint8_t*>(h.guidLower.data()), h.guidLower.size());
+        c.key.assign(d.begin(), d.end());
+        c.payload = kA64Alphabet;
+        c.payloadName = "testMap8";
+        cands.push_back(c);
+    }
+    for (const Cand& c : cands)
+        if (print) printf("  V1 key candidate %-70s = %s\n", c.what.c_str(), toHex(c.key.data(), 16).c_str());
+
+    std::map<std::string, std::string> out;
+    const std::vector<std::string> recs = splitRecords(file);
+    if (print)
+        printf("  %zu records, ObfuscatorV1 dwF3_key=%u dwF2_key=%u\n",
+               recs.size(), keys.dwF3Key, keys.dwF2Key);
+
+    for (size_t i = 0; i < recs.size(); i++) {
+        const Entry e = decodeRecord(recs[i], keys);
+        const std::string id = toHex(e.keyMd5.data(), 16);
+        if (e.value.size() < 13) {
+            if (print) printf("rec%-2zu %-33s value too short (%zu)\n", i, id.c_str(), e.value.size());
+            continue;
+        }
+
+        const uint8_t* blob = e.value.data();
+        const size_t n = e.value.size();
+        bool opened = false;
+        for (const Cand& c : cands) {
+            if (opened) break;
+            // (a) the V2-style framing: nonce(12) || ciphertext || tag(16). The tag makes the
+            //     attempt self-checking, so try it first.
+            if (n >= 28) {
+                try {
+                    const std::vector<uint8_t> pt = aesGcmDecrypt(c.key.data(), blob, 12,
+                                                                 blob + 12, n - 28, blob + n - 16);
+                    const std::string s(pt.begin(), pt.end());
+                    if (print)
+                        printf("rec%-2zu %-33s GCM  key=%s  %s\n", i, id.c_str(),
+                               toHex(c.key.data(), 8).c_str(), preview(s).c_str());
+                    out[id] = s;
+                    opened = true;
+                    break;
+                } catch (...) {}
+            }
+            // (b) the tagless framing: iv(12) || ciphertext, decrypted with AES-CTR from
+            //     iv || 00 00 00 02, then pair-decoded with the candidate's payload codec.
+            uint8_t ctr0[16];
+            std::memcpy(ctr0, blob, 12);
+            ctr0[12] = ctr0[13] = ctr0[14] = 0x00;
+            ctr0[15] = 0x02;
+            const std::vector<uint8_t> raw = aesCtr(c.key.data(), ctr0, blob + 12, n - 12);
+            const std::string raws(raw.begin(), raw.end());
+           // printf("Raw: %s\n", raws.c_str());
+            // The payload layer re-encodes the plaintext, so the CTR output is itself codec text
+            // and has to be pair-decoded again. The encoded form is 100% printable, so the
+            // printable ratio cannot decide -- "is it entirely codec characters" is what does.
+            const std::vector<uint8_t> re = pairDecode(raws, c.payload);
+            const std::string res(re.begin(), re.end());
+            const bool decoded = looksLikeCodecText(raws, c.payload) ||
+                                 countPrintable(res) > countPrintable(raws);
+            const std::string best = decoded ? res : raws;
+            if (best.empty()) continue;
+            if (countPrintable(best) * 10 >= best.size() * 9) {
+                const std::string tag = decoded ? std::string("  [") + c.payloadName + "-decoded]" : std::string();
+                if (print)
+                    printf("rec%-2zu %-33s CTR  key=%s  %s%s\n", i, id.c_str(), toHex(c.key.data(), 8).c_str(),
+                           preview(best).c_str(), tag.c_str());
+                out[id] = best;
+                opened = true;
+                break;
+            }
+        }
+        if (!opened && print)
+            printf("rec%-2zu %-33s no candidate key opened this value (%zu bytes)\n", i, id.c_str(), n);
+    }
+    if (print) printf("  opened %zu / %zu entries\n", out.size(), recs.size());
+    return out;
+}
+

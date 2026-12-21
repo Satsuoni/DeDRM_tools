@@ -5435,7 +5435,7 @@ int decrypt_blob(const fs::path& blob_path, std::vector<uint8_t>& outp)
         NCryptFreeObject(hProvider);
     }
 
-    return 0;
+    return 1;
 }
 
 std::wstring GetExternalInstallPath(const wchar_t* packageFullName)
@@ -9879,14 +9879,72 @@ bool ConvertExeToLoadableDll(const fs::path& exePath, const fs::path& outDllPath
     std::ofstream out(outDllPath, std::ios::binary);
     return static_cast<bool>(out.write(reinterpret_cast<const char*>(buffer.data()), size));
 }
+std::wstring SystemDriveRootW() {
+    // kindlekey.py: GetSystemDirectory().split('\\')[0] + '\\'   ->  "C:\"
+    wchar_t sys[MAX_PATH] = { 0 };
+    const UINT n = GetSystemDirectoryW(sys, MAX_PATH);
+    const std::wstring s(sys, n);                 // "C:\Windows\system32"
+    const size_t sep = s.find(L'\\');
+    if (sep == std::wstring::npos) return s + L"\\";
+    return s.substr(0, sep) + L"\\";
+}
+std::string GetVolumeSerialNumber(const std::wstring& rootPath = SystemDriveRootW(), const std::string& onFailure= "9999999999") 
+{
+    // GetVolumeSerialDecimalString_1810059e0 passes the same eight arguments and keeps only the
+    // serial; the volume / file-system names and the flags are scratch here.
+    wchar_t volumeName[MAX_PATH] = { 0 }, fsName[MAX_PATH] = { 0 };
+    DWORD serial = 0, maxComponentLen = 0, fsFlags = 0;
+    if (!GetVolumeInformationW(rootPath.c_str(), volumeName, MAX_PATH, &serial,
+        &maxComponentLen, &fsFlags, fsName, MAX_PATH)) {
+        return onFailure;                          // DLL: L"9999999999" @0x1829e0058
+    }
+    char dec[16];
+    snprintf(dec, sizeof dec, "%u", static_cast<unsigned>(serial));   // DLL format string "%u" @0x1829e0054
+    return dec;                                    // decimal, e.g. "236943134"
+}
+std::string GetUserNameKndl(bool retryOnMoreData) 
+{
+    // The original starts with create_unicode_buffer(2) and doubles on failure.
+    DWORD chars = 2;
+    std::vector<wchar_t> buf(chars, 0);
+    bool ok = false;
+    for (int attempt = 0; attempt < 12 && !ok; attempt++) {   // 2 .. 4096, far past UNLEN+1
+        DWORD inOut = chars;
+        if (GetUserNameW(buf.data(), &inOut)) {
+            ok = true;
+            chars = inOut;                         // includes the terminating NUL
+            break;
+        }
+        const DWORD err = GetLastError();
+        if (err == ERROR_MORE_DATA && !retryOnMoreData) return "AlternateUserName";
+        if (err == ERROR_MORE_DATA && inOut > 0 && inOut <= 4096) {
+            chars = inOut;                         // the size GetUserNameW asked for
+        }
+        else {
+            chars *= 2;                            // the original's blind doubling
+        }
+        buf.assign(chars, 0);
+    }
+    if (!ok) return "";
 
+    // Replace every code unit above U+007F with U+FFFD, then UTF-8 encode. wchar_t is 16 bits
+    // on Windows, so this is per UTF-16 code unit -- a surrogate pair becomes two U+FFFDs,
+    // exactly like the Python loop. Everything left is ASCII, so the encoder is trivial.
+    std::string out;
+    for (DWORD i = 0; i < chars && buf[i] != 0; i++) {
+        const unsigned int c = static_cast<unsigned short>(buf[i]);
+        if (c <= 0x7f) out += static_cast<char>(c);
+        else out += "\xef\xbf\xbd";                // U+FFFD in UTF-8
+    }
+    return out;
+}
 int wmain(int argc, wchar_t* argv[])
 {
     wchar_t old_cwd[MAX_PATH];
     GetCurrentDirectoryW(MAX_PATH, old_cwd);
     fs::path current_dir = fs::path(old_cwd);
     std::map<std::string, ExecOffsets> supportMap;
-    
+   
 #if defined(_WIN32) &&!defined(_WIN64)
     supportMap["a03451fe70e83bee2a0e8979667cc2a6"] = KindleReader1_0_15230();
     supportMap["8aa58a484f79ab467ae2a4d2999cc21f"] = KindleReader1_0_16034();
@@ -9989,7 +10047,7 @@ int wmain(int argc, wchar_t* argv[])
             std::cout << "MSIXKFXArchiver 25218 V5" << std::endl;
             std::cout << std::endl;
             std::cout << "Usage:" << std::endl;
-            std::cout << "  MSIXKFXArchiver_x64_5_25218.exe [kindle-documents] [output-folder] [output-k4i] [dll-folder] [extra-k4i-or-keyfile ...] [--data-dir <absolute-path>]" << std::endl;
+            std::cout << "  MSIXKFXArchiver_x64_2_4426.exe [kindle-documents] [output-folder] [output-k4i] [dll-folder] [extra-k4i-or-keyfile ...] [--data-dir <absolute-path>]" << std::endl;
             std::cout << std::endl;
             std::cout << "Positional parameters (all optional):" << std::endl;
             std::cout << "  1. kindle-documents   Folder containing Kindle _EBOK folders." << std::endl;
@@ -10237,6 +10295,7 @@ int wmain(int argc, wchar_t* argv[])
 
     std::vector<uint8_t> masa32;
     std::map<std::string, std::string> storage_map;
+    //older version used 86c22a5df00d75720aefdb3a2d3f216a for secret... just a note here.
     if (decrypt_blob(data_folder / L"storage" / L"main_shared.blob",masa32) == 0)
     {
         std::cout << "Got blob: " << hexStr(&masa32[0], masa32.size()) << std::endl;
@@ -10255,7 +10314,18 @@ int wmain(int argc, wchar_t* argv[])
         }
 
     }
-  
+    else
+    {
+        fs::path kinfpath = data_folder / L"storage" / L".kinf2024";
+       // kinfReadHeaderV1(kinfpath, true);
+        std::cout << "Username " << GetUserNameKndl(true) << "  id: " << GetVolumeSerialNumber() << std::endl;
+        storage_map= decryptKinStorageV1(kinfpath, GetUserNameKndl(true), GetVolumeSerialNumber(), 0, true);
+       // if (storage_map.find("495631f2946141093a7e333b85fa1a3d") == storage_map.end())
+       // {
+       //     storage_map = decryptKinStorageV1(kinfpath, "", "", 0, true);
+       // }
+    }
+   
 
     std::wcout << "Copying folder to make it accessible: " << dat[0].install_folder << " --> " << data_folder.wstring() << std::endl;
     if (!is_external_folder)
@@ -10487,7 +10557,10 @@ int wmain(int argc, wchar_t* argv[])
     std::wcout << L"Keeping Kindle runtime cwd at " << data_folder << L" through book processing" << std::endl;
     if (strtokens.empty())
     {
-        std::cout << "Could not get any secrets... Check TPM messages" << std::endl;
+        if(storage_map.size()==0)
+          std::cout << "Could not get any secrets... Check TPM messages" << std::endl;
+        else 
+            std::cout << "Storage opened and has size of " << storage_map.size() << " yet it does not contain secrets, try logging out and logging back in and/or check TPM messages "<< std::endl;
         return -5;
     }
     std::vector<std::string> secrets = splitStringBySubstring(strtokens, ",");

@@ -99,3 +99,82 @@ std::string md5Hex(const std::string& s);
 // The 32-byte storage IKM (the value CryptUnprotectMemory hands to HKDF_KEY at runtime).
 std::vector<uint8_t> storageIkm(const std::vector<uint8_t>& master32,
                                 const  ghc::filesystem::path& saltFile);
+
+// ---------------------------------------------------------------------------
+// Mode 1 -- the GUID-based path (SecureStorageEncryptionV1, 0x1801035d0)
+// ---------------------------------------------------------------------------
+//
+// KatxopoSecureStorageMapOpen_1800a21b0 branches on a DWORD of the parsed file header
+// (0x1800a21e0 CMP [RSP+0x6C],0x1): fall through at 0x1800a21e9 builds the mode-1 object
+// (SecureStorageEncryptionV1Ctor_1801035d0, called at 0x1800a231e), JNZ 0x1800a21f0 reaches
+// SecureStorageEncryptionV2Ctor_180108290 at 0x1800a21fe. Which header field feeds that DWORD is
+// not pinned down -- a container whose header says Version:8 opens with the V1 value layer, so it
+// is not the "Version" text. V1 takes no CNG key at all: the ctor is handed a std::string
+// and stores it at +0x10, and that string is the *lower-case, brace-included GUID text* that
+// GuidToLowerString_1800a89d0 builds from the GUID inside the header blob with
+//   StringFromGUID2 -> WideCharToMultiByte(CP_UTF8) -> tolower.
+//
+// So the whole V1 key material travels inside the file, under the fixed public header key:
+//
+//   header = pair-decode(file[0 .. '#'), radix 32)      -> 112 bytes
+//            A32 "9YzAb0Cd1Ef2n5Pr6St7Uvh3Jk4M8WxG" (1.3824) or
+//            testMap1 "n5Pr6St7Uv8Wx9YzAb0Cd1Ef2Gh3Jk4M" (older generation)
+//            PBKDF2-HMAC-SHA1("header_key_data","HEADER.2011",128,64)
+//            AES-256-CBC(key=dk[0:32], iv=dk[32:48])    -> PKCS#7
+//          = "[Version:<n>][Build:<b>][Cksum:<md5 of body>][Guid:{...}]"
+//
+//   entrykey = PBKDF2-HMAC-SHA1(charMap5(SHA256(user + "+@#$%+" + idString)),
+//                               decimal(0x6d8 * Build) + Guid, 10000, 0x400)[0:32]
+//   value    = A64-decode(VALUE text) = iv(12) || ciphertext [|| tag(16)]
+//              AES-256-CTR from iv || 00 00 00 02, then pair-decode the result over charMap5
+//              -- the payload itself is re-encoded, so the CTR output is not the plaintext.
+//
+// PROVEN on .kinf2024_291 (header Version:8, Build:70987): all 40 entries open with
+//   user = the Windows login name, idString = the DECIMAL volume serial -- kindlekey.py's
+//   GetIDString() is just GetVolumeSerialNumber(), i.e. the same string the ObfuscatorV1 keys
+//   come from, so recovering dwF3_key already narrows it to ~597 candidates. The version-6 salt
+//   formula (0x6d8 * Build) holds for Version:8 too. Values there carry no GCM tag: the CTR
+//   substitution is the real path, matching FUN_180104350 -- it splits the value into a 12-byte
+//   prefix plus ciphertext and runs it through the OpenSSL EVP wrappers FUN_181174ca0 / _4cd0 /
+//   _4ac0 with the key at V1+0xa0, with no SET_TAG call.
+//
+// The GUID-only candidates below are guesses kept as fallbacks, so the decryptor still tries
+// each candidate against both framings (GCM with a trailing tag, and the CTR substitution) and
+// reports which combination produced text.
+struct KinV1Header {
+    std::string a32Text;    // the encoded header blob, i.e. file[0 .. '#')
+    std::string plain;      // decrypted header, PKCS#7 stripped
+    std::string version;    // "2" on the 1.3824 sample, "8" on .kinf2024_291
+    std::string build;      // "4355" / "70987"
+    std::string cksum;      // MD5 (lowercase hex) of everything after '#'
+    std::string guid;       // "{...}" exactly as written, lower-cased
+    std::string guidLower;  // what GuidToLowerString_1800a89d0 hands to the V1 ctor
+    bool cksumOk = false;
+    bool parsed = false;
+};
+
+// Decode the header blob of a .kinf2024 and print it (the encoded text and which radix-32
+// alphabet worked, the plaintext, the four fields, and whether the Cksum matches the body).
+// Throws if the file has no '#' separator.
+KinV1Header kinfReadHeaderV1(const ghc::filesystem::path& kinfPath, bool print = true);
+
+// The 32-byte V1 entry key for a decoded header. `idString` is kindlekey.py's GetIDString(),
+// which is GetVolumeSerialNumber() -- the DECIMAL volume serial, i.e. the same string the
+// ObfuscatorV1 keys are derived from (see dsx_win_identity.hpp). Pass empty user/id strings to
+// fall back to the GUID text alone as the PBKDF2 password (no machine-bound input).
+std::vector<uint8_t> kinfV1EntryKey(const KinV1Header& h,
+                                    const std::string& userName,
+                                    const std::string& idString);
+
+// Decrypt the map through the V1 path. The record framing (F5 / base64 / F4 / F3 / B64Enc2 /
+// F2 / F1) is identical to the V2 path -- the file obfuscator is ObfuscatorV1 in both modes --
+// only the value layer differs. With `print` (default true) it prints the header, the candidate
+// keys and one line per entry; with false it is silent and only returns the map. (One line still
+// escapes when the obfuscator keys have to be recovered: kinf2024RecoverKeys reports the dwF3_key
+// it settled on, and that lives in the V2 code.)
+// Returns KEY(md5 hex) -> plaintext, skipping entries no candidate key could open.
+std::map<std::string, std::string> decryptKinStorageV1(const ghc::filesystem::path& kinfPath,
+                                                       const std::string& userName = "",
+                                                       const std::string& idString = "",
+                                                       uint32_t serial = 0,
+                                                       bool print = true);

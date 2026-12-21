@@ -3,7 +3,7 @@ from __future__ import (unicode_literals, division, absolute_import,
                         print_function)
 
 __license__   = 'GPL v3'
-__version__ = '10.0.36'
+__version__ = '10.0.37'
 __docformat__ = 'restructuredtext en'
 
 #####################################################################

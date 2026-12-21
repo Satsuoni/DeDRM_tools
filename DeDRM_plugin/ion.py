@@ -1881,8 +1881,8 @@ class SKeyList(object):
   def __init__(self, skeyfile):
     self.keycandidates={}
     self.secretkeys={} #let us hope there is one key per voucher...
-    if skeyfile is None: return
     self.filename=None
+    if skeyfile is None: return
     if os.path.isfile(skeyfile):
       self.filename=skeyfile
       with open(skeyfile,"r",encoding="utf8") as fl:
@@ -1895,21 +1895,52 @@ class SKeyList(object):
           for key in lst[1:]:
               skey=key.split(":")
               if skey[0]=="secret_key":
-                  self.secretkeys[voucherid]=bytes.fromhex(skey[1])
+                  try: # this should prevent valueerrors in a rare case of concurrent access?
+                    self.secretkeys[voucherid]=bytes.fromhex(skey[1])
+                  except ValueError:
+                    pass
               elif skey[0]=="shared_key":
                   curlist=self.keycandidates.get(voucherid,[])
-                  curlist.append(bytes.fromhex(skey[1]))
+                  try:
+                    curlist.append(bytes.fromhex(skey[1]))
+                  except ValueError:
+                    pass
                   self.keycandidates[voucherid]=curlist
   def registerKey(self,key,vouchid,keyid):
-    if self.filename is not None and os.path.isfile(self.filename):
-      if vouchid is not None and vouchid!="" and not vouchid in self.secretkeys:
-        with open(self.filename, "a") as file:
-          file.write("{}$secret_key:{}\n".format(vouchid,key.hex()))
-        self.secretkeys[vouchid]=key
-      if keyid is not None and keyid!="" and not keyid in self.secretkeys:
-        with open(self.filename, "a") as file:
-          file.write("{}$secret_key:{}\n".format(keyid,key.hex()))
-        self.secretkeys[keyid]=key
+    try:
+      import tempfile
+    except:
+      return
+    
+    if vouchid is not None and vouchid!="" and not vouchid in self.secretkeys:
+      self.secretkeys[vouchid]=key
+    if keyid is not None and keyid!="" and not keyid in self.secretkeys:
+      self.secretkeys[keyid]=key
+    if self.filename is None: return 
+    if not os.path.isfile(self.filename): return
+    dir_name = os.path.dirname(os.path.abspath(self.filename))
+    excluded=set()
+    temp_name=None
+    with tempfile.NamedTemporaryFile("w", dir=dir_name, delete=False, encoding="utf-8") as tmp:
+      for shr, keyz in self.keycandidates.items():
+        ls1="$".join(["shared_key:{}".format(k.hex()) for k in keyz])
+        if shr in self.secretkeys:
+          skeyt="secret_key:{}".format(self.secretkeys[shr].hex())
+          if len(ls1)>0:
+            ls1=ls1+"$"+skeyt
+          else:
+            ls1=skeyt
+          excluded.add(shr)
+        tmp.write(shr+"$"+ls1+"\n")
+      for skk,skv in self.secretkeys.items():
+        if skk in excluded: continue 
+        tmp.write("{}$secret_key:{}\n".format(skk,skv.hex()))
+      tmp.flush()
+      os.fsync(tmp.fileno())  # Ensure data is written to disk
+      temp_name = tmp.name
+    if temp_name:
+      os.replace(temp_name, self.filename)
+
 
 class DrmIonVoucher(object):
     envelope = None
