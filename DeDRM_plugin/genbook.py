@@ -66,10 +66,6 @@ def readEncodedNumber(file):
         data = -data
     return data
 
-# Get a length prefixed string from the file
-def lengthPrefixString(data):
-    return encodeNumber(len(data))+data
-
 def readString(file):
     stringLength = readEncodedNumber(file)
     if (stringLength == None):
