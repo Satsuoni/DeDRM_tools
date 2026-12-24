@@ -450,6 +450,8 @@ class KFXZipBook:
         else:
           self.skeylist=None
         self.voucher = None
+        # a voucher document was seen, whether or not its key could be derived
+        self.voucher_found = False
         # a key from kfx_stages, if the sweep found no voucher
         self.derived_key = None
         # the 16 bytes the page cipher uses, whatever produced them
@@ -530,6 +532,14 @@ class KFXZipBook:
                         DrmIon(BytesIO(data[8:-8]), self._key_holder,self.skeylist).parse(outfile)
                     except Exception as ex:
                         if self.voucher is None and self.derived_key is None:
+                            if self.voucher_found:
+                                raise Exception("The .kfx-zip archive contains a DRM voucher, "
+                                                "but its content key could not be derived, so "
+                                                "the encrypted DRMION file cannot be decrypted. "
+                                                "Check the serial number and, where the voucher "
+                                                "needs one, the account secret of the device this "
+                                                "book was downloaded for; the log above says why "
+                                                "the voucher was rejected") from ex
                             # carried on without a voucher in case this was decrypted
                             # KFX; it was not, so say what is actually missing
                             raise Exception("The .kfx-zip archive contains an encrypted DRMION "
@@ -639,7 +649,8 @@ class KFXZipBook:
                 "voucher. Just in case it is a rare decrypted KFX, we continue")
 
     def decrypt_voucher(self, totalpids):
-        if not self._ensure_content_key(totalpids, check_voucher=True):
+        self.voucher_found = bool(self._ensure_content_key(totalpids, check_voucher=True))
+        if not self.voucher_found:
             print(self._no_voucher_message())
             self.voucher = None
 
