@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
 
       - name: Package
         run: python3 make_release.py
@@ -22,10 +22,12 @@ jobs:
             DeDRM_tools.zip
      
       - name: Prepare release
+        if: github.repository == 'noDRM/DeDRM_tools'
         run: cp DeDRM_tools.zip DeDRM_alpha_${{ github.sha }}.zip
 
 
       - uses: dev-drprasad/delete-older-releases@v0.2.1
+        if: github.repository == 'noDRM/DeDRM_tools'
         with:
           repo: noDRM/DeDRM_tools_autorelease 
           keep_latest: 0
@@ -34,6 +36,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.AUTORELEASE_KEY }}
 
       - name: Auto-release
+        if: github.repository == 'noDRM/DeDRM_tools'
         id: autorelease
         uses: softprops/action-gh-release@v1
         with: 
