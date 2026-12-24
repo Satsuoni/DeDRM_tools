@@ -845,7 +845,13 @@ class ZipFile:
 
     def read(self, name, pwd=None):
         """Return file bytes (as a string) for name."""
-        return self.open(name, "r", pwd).read()
+        f = self.open(name, "r", pwd)
+        try:
+            return f.read()
+        finally:
+            # open() opens its own handle unless we were given a file object
+            if not self._filePassed:
+                f._fileobj.close()
 
     def open(self, name, mode="r", pwd=None):
         """Return file-like object for 'name'."""

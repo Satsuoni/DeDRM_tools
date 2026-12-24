@@ -182,7 +182,8 @@ class MobiBook:
         print("MobiDeDrm v{0:s}.\nCopyright © 2008-2022 The Dark Reverser, Apprentice Harper et al.".format(__version__))
 
         # initial sanity check on file
-        self.data_file = open(infile, 'rb').read()
+        with open(infile, 'rb') as f:
+            self.data_file = f.read()
         self.mobi_data = ''
         self.header = self.data_file[0:78]
         if self.header[0x3C:0x3C+8] != b'BOOKMOBI' and self.header[0x3C:0x3C+8] != b'TEXtREAd':
@@ -354,7 +355,8 @@ class MobiBook:
         return [found_key,pid]
 
     def getFile(self, outpath):
-        open(outpath,'wb').write(self.mobi_data)
+        with open(outpath,'wb') as f:
+            f.write(self.mobi_data)
 
     def getBookType(self):
         if self.print_replica:

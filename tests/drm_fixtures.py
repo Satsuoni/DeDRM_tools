@@ -59,8 +59,10 @@ def build_mobi(path, plaintexts, book_key=None):
 
     with open(path, 'wb') as fh:
         fh.write(bytes(header) + bytes(entries) + b'\0\0' + b''.join(records))
+    with open(path, 'rb') as fh:
+        written = fh.read()
     for plain in plaintexts:
-        assert plain not in open(path, 'rb').read(), "plaintext leaked: not encrypted"
+        assert plain not in written, "plaintext leaked: not encrypted"
     return book_key
 
 
@@ -112,5 +114,6 @@ def build_adept_epub(path, content):
         zf.writestr('OEBPS/content.opf', opf)
         zf.writestr(ADEPT_CHAPTER, _adept_encrypt(book_key, content))
 
-    assert content not in open(path, 'rb').read(), "plaintext leaked: not encrypted"
+    with open(path, 'rb') as fh:
+        assert content not in fh.read(), "plaintext leaked: not encrypted"
     return rsa.export_key('DER')
