@@ -107,6 +107,7 @@ class Dictionary(object):
         self.size = readEncodedNumber(self.fo)
         for i in range(self.size):
             self.stable.append(self.escapestr(readString(self.fo)))
+        self.fo.close()
         self.pos = 0
     def escapestr(self, str):
         str = str.replace(b'&',b'&amp;')

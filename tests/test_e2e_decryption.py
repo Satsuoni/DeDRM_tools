@@ -137,6 +137,7 @@ def test_run_decrypts_end_to_end_without_calibre(tmp_path, ext, monkeypatch, res
     assert result is not None
     assert os.path.abspath(result) != os.path.abspath(str(book)), \
         "%s came back untouched - run() did not dispatch it" % ext
-    blob = open(result, 'rb').read()
+    with open(result, 'rb') as fh:
+        blob = fh.read()
     for page in PAGES:
         assert page in blob
