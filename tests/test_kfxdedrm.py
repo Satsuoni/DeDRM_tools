@@ -33,6 +33,20 @@ def test_kfx_zip_with_drmion_but_no_voucher_raises(tmp_path):
         book.processBook(["B0123456789ABCDE"])
 
 
+def test_kfx_zip_with_voucher_but_no_key_raises_actionable_error(tmp_path, monkeypatch):
+    # a synthetic voucher: only what _voucher_document() looks for, and no key comes of it
+    monkeypatch.setattr(kfxdedrm.KFXZipBook, "_derive_voucher",
+                        lambda self, data, totalpids: (None, None))
+    book = kfxdedrm.KFXZipBook(_kfx_zip(tmp_path / "b.kfx-zip", {
+        "book.kfx": DRMION_MAGIC + b"\x00" * 32,
+        "voucher": kfxdedrm.VOUCHER_MAGIC + b"ProtectedData",
+    }))
+    with pytest.raises(Exception, match="could not be derived") as excinfo:
+        book.processBook([])
+    assert "without a DRM voucher" not in str(excinfo.value)
+    assert excinfo.value.__cause__ is not None
+
+
 def test_bare_drmion_kfx_gives_actionable_error(tmp_path):
     kfx = tmp_path / "book.kfx"
     kfx.write_bytes(DRMION_MAGIC + b"\x00" * 16)
