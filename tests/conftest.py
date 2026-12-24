@@ -39,12 +39,16 @@ class _AliasLoader(importlib.abc.Loader):
 
     def __init__(self, module):
         self.module = module
+        self.spec = module.__spec__
 
     def create_module(self, spec):
         return self.module
 
     def exec_module(self, module):
-        pass
+        # importlib has just overwritten __spec__ with the alias spec, but kept
+        # __loader__. Restore it: the module is shared, and a mismatch makes
+        # linecache warn when a traceback goes through it.
+        module.__spec__ = self.spec
 
 
 class _PluginFlatFinder(importlib.abc.MetaPathFinder):

@@ -43,6 +43,16 @@ def test_obok_module_imports(name):
         assert importlib.import_module(name) is not None
 
 
+def test_flat_import_keeps_shared_module_spec(monkeypatch):
+    qualified = importlib.import_module("DeDRM_plugin.utilities")
+    # Force the flat name through the finder again, even if already imported.
+    monkeypatch.delitem(sys.modules, "utilities", raising=False)
+    flat = importlib.import_module("utilities")
+    assert flat is qualified
+    assert flat.__spec__.name == "DeDRM_plugin.utilities"
+    assert flat.__spec__.loader is flat.__loader__
+
+
 ALL_SOURCES = sorted(
     glob.glob(os.path.join(PLUGIN_DIR, "**", "*.py"), recursive=True)
     + glob.glob(os.path.join(OBOK_PLUGIN_DIR, "**", "*.py"), recursive=True)
