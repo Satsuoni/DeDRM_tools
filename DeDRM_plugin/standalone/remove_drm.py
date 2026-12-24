@@ -24,7 +24,6 @@ change in the future.
 import os, sys
 
 from zipfile import ZipInfo, ZipFile, ZIP_STORED, ZIP_DEFLATED
-from contextlib import closing
 
 # Ensure absolute imports within the main plugin work when this module is run
 # as part of the standalone package
@@ -61,9 +60,8 @@ def determine_file_type(file):
     # Returns a file type:
     # "PDF", "PDB", "MOBI", "TPZ", "LCP", "ADEPT", "ADEPT-PassHash", "KFX-ZIP", "ZIP" or None
 
-    f = open(file, "rb")
-    fdata = f.read(100)
-    f.close()
+    with open(file, "rb") as f:
+        fdata = f.read(100)
 
     if fdata.startswith(b"PK\x03\x04"):
         pass
@@ -96,13 +94,13 @@ def determine_file_type(file):
 
     try: 
         # Amazon / KFX-ZIP has a file that starts with b'\xeaDRMION\xee' in the ZIP.
-        with closing(ZipFile(open(file, "rb"))) as book:
+        with ZipFile(file) as book:
             for subfilename in book.namelist():
                 with book.open(subfilename) as subfile:
                     data = subfile.read(8)
                     if data == b'\xeaDRMION\xee':
                         return "KFX-ZIP"
-    except:
+    except Exception:
         pass
 
     return "ZIP"
