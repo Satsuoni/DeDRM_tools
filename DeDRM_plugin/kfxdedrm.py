@@ -238,6 +238,62 @@ def _stage_credential_maps(candidate_strings):
     return maps
 
 
+def _key_opens_drmion(key, source):
+    """Does this key open at least one encrypted DRMION component of the delivery?
+
+    Some newer whitebox vouchers use pages whose compression header does not match
+    the legacy 00 5d first-page oracle, while the derived content key still opens the
+    DRMION Ion document correctly. Use the real DRMION parse as a secondary check so
+    a valid derived key is not discarded because of a false oracle rejection.
+    """
+    if not key or len(key) != 16 or source is None:
+        return False
+    entries = []
+    try:
+        if isinstance(source, (bytes, bytearray)):
+            data = bytes(source)
+            if data.startswith(DRMION_MAGIC):
+                entries.append(data)
+        else:
+            path = source if isinstance(source, str) else str(source)
+            if os.path.isdir(path):
+                for name in sorted(os.listdir(path)):
+                    item = os.path.join(path, name)
+                    if not os.path.isfile(item):
+                        continue
+                    with open(item, 'rb') as handle:
+                        head = handle.read(len(DRMION_MAGIC))
+                        if head == DRMION_MAGIC:
+                            entries.append(head + handle.read())
+            elif zipfile.is_zipfile(path):
+                with zipfile.ZipFile(path, 'r') as archive:
+                    for info in archive.infolist():
+                        if info.is_dir():
+                            continue
+                        with archive.open(info) as handle:
+                            head = handle.read(len(DRMION_MAGIC))
+                            if head == DRMION_MAGIC:
+                                entries.append(head + handle.read())
+            elif os.path.isfile(path):
+                with open(path, 'rb') as handle:
+                    head = handle.read(len(DRMION_MAGIC))
+                    if head == DRMION_MAGIC:
+                        entries.append(head + handle.read())
+    except Exception:  # noqa: BLE001 - unreadable delivery: let the caller keep its verdict
+        return False
+
+    for data in entries:
+        try:
+            holder = _DerivedKeyVoucher(key)
+            outfile = BytesIO()
+            DrmIon(BytesIO(data[8:-8]), lambda _name, h=holder: h).parse(outfile)
+            if outfile.getvalue():
+                return True
+        except Exception:  # noqa: BLE001 - wrong key or unreadable component
+            continue
+    return False
+
+
 def _key_passes_oracle(key, oracle_source):
     """Accept compressed LZMA or independently verified uncompressed DRMION pages."""
     if oracle_source is None or not key or len(key) != 16:
@@ -257,6 +313,9 @@ def _key_passes_oracle(key, oracle_source):
                 verdict = dict(verdict, verdict='CONFIRMED')
         except Exception:
             pass  # retain the original rejection for malformed or ambiguous pages
+    if verdict is not None and verdict.get('verdict') == 'REJECTED':
+        if _key_opens_drmion(key, oracle_source):
+            verdict = dict(verdict, verdict='CONFIRMED')
     return not (verdict is not None and verdict.get('verdict') == 'REJECTED')
 
 

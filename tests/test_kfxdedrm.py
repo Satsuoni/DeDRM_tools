@@ -47,6 +47,21 @@ def test_kfx_zip_with_voucher_but_no_key_raises_actionable_error(tmp_path, monke
     assert excinfo.value.__cause__ is not None
 
 
+def test_oracle_falls_back_to_drmion_check(tmp_path, monkeypatch):
+    import kfx_stages
+
+    key = b"K" * 16
+    monkeypatch.setattr(kfx_stages, "verify_page",
+                        lambda source, derived: {"verdict": "REJECTED"})
+    monkeypatch.setattr(kfxdedrm, "_key_opens_drmion",
+                        lambda derived, source: True)
+    assert kfxdedrm._key_passes_oracle(key, tmp_path) is True
+
+    monkeypatch.setattr(kfxdedrm, "_key_opens_drmion",
+                        lambda derived, source: False)
+    assert kfxdedrm._key_passes_oracle(key, tmp_path) is False
+
+
 def test_bare_drmion_kfx_gives_actionable_error(tmp_path):
     kfx = tmp_path / "book.kfx"
     kfx.write_bytes(DRMION_MAGIC + b"\x00" * 16)
