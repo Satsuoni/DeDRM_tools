@@ -5,6 +5,7 @@ import pytest
 
 import k4mobidedrm
 import kfxdedrm
+from drm_fixtures import build_drmion, drmion_encrypted_page, drmion_plaintext_page
 
 DRMION_MAGIC = b"\xeaDRMION\xee"
 
@@ -60,6 +61,49 @@ def test_oracle_falls_back_to_drmion_check(tmp_path, monkeypatch):
     monkeypatch.setattr(kfxdedrm, "_key_opens_drmion",
                         lambda derived, source: False)
     assert kfxdedrm._key_passes_oracle(key, tmp_path) is False
+
+
+GOOD_KEY = b"G" * 16
+WRONG_KEY = b"W" * 16
+TEXT = b"some book content " * 40
+# header 00 5d, which the first-page oracle looks for, and another valid LZMA header
+USUAL_PROPS = {"lc": 3, "lp": 0, "pb": 2}
+OTHER_PROPS = {"lc": 2, "lp": 1, "pb": 1}
+
+
+def test_oracle_accepts_only_the_right_key_for_another_lzma_header(tmp_path):
+    book = _kfx_zip(tmp_path / "b.kfx-zip", {
+        "book.kfx": build_drmion([drmion_encrypted_page(GOOD_KEY, TEXT, OTHER_PROPS)])})
+    assert kfxdedrm._key_passes_oracle(GOOD_KEY, book) is True
+    assert kfxdedrm._key_passes_oracle(WRONG_KEY, book) is False
+
+
+def test_oracle_plaintext_component_does_not_vouch_for_a_wrong_key(tmp_path):
+    # a PlainText page reads the same whatever the key
+    book = _kfx_zip(tmp_path / "b.kfx-zip", {
+        "book.kfx": build_drmion([drmion_encrypted_page(GOOD_KEY, TEXT, USUAL_PROPS)]),
+        "res.kfx": build_drmion([drmion_plaintext_page(TEXT)])})
+    assert kfxdedrm._key_passes_oracle(GOOD_KEY, book) is True
+    assert kfxdedrm._key_passes_oracle(WRONG_KEY, book) is False
+
+
+def test_oracle_lucky_padding_does_not_vouch_for_a_wrong_key(tmp_path):
+    # about 1 wrong key in 256 leaves valid padding on a single uncompressed page
+    component = build_drmion([drmion_encrypted_page(GOOD_KEY, TEXT)])
+    book = _kfx_zip(tmp_path / "b.kfx-zip", {
+        "book.kfx": build_drmion([drmion_encrypted_page(GOOD_KEY, TEXT, USUAL_PROPS)]),
+        "res.kfx": component})
+
+    def parses(key):
+        try:
+            kfxdedrm.DrmIon(kfxdedrm.BytesIO(component[8:-8]),
+                            lambda _name: kfxdedrm._DerivedKeyVoucher(key)).parse(kfxdedrm.BytesIO())
+            return True
+        except Exception:
+            return False
+
+    lucky = next(key for key in (n.to_bytes(16, "big") for n in range(100000)) if parses(key))
+    assert kfxdedrm._key_passes_oracle(lucky, book) is False
 
 
 def test_bare_drmion_kfx_gives_actionable_error(tmp_path):

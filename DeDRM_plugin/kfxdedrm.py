@@ -282,12 +282,23 @@ def _key_opens_drmion(key, source):
     except Exception:  # noqa: BLE001 - unreadable delivery: let the caller keep its verdict
         return False
 
+    try:
+        from kfx_page_validation import MIN_SAMPLES, page_classes
+    except Exception:  # noqa: BLE001 - no validator: let the caller keep its verdict
+        return False
+
     for data in entries:
         try:
             holder = _DerivedKeyVoucher(key)
             outfile = BytesIO()
             DrmIon(BytesIO(data[8:-8]), lambda _name, h=holder: h).parse(outfile)
-            if outfile.getvalue():
+            if not outfile.getvalue():
+                continue
+            # A parse only proves the key if it had to decrypt something hard to fake:
+            # PlainText pages ignore the key, and one uncompressed page passes the
+            # padding check for about 1 wrong key in 256.
+            classes = page_classes(data)
+            if classes.get('compressed', 0) or classes.get('encrypted_pages', 0) >= MIN_SAMPLES:
                 return True
         except Exception:  # noqa: BLE001 - wrong key or unreadable component
             continue
