@@ -864,10 +864,17 @@ class ZipFile:
         # Only open a new file for instances where we were not
         # given a file object in the constructor
         if self._filePassed:
-            zef_file = self.fp
-        else:
-            zef_file = open(self.filename, 'rb')
+            return self._open_member(self.fp, name, mode, pwd)
 
+        zef_file = open(self.filename, 'rb')
+        try:
+            return self._open_member(zef_file, name, mode, pwd)
+        except:
+            zef_file.close()
+            raise
+
+    def _open_member(self, zef_file, name, mode, pwd):
+        """Check the local header of 'name' in zef_file and return its reader."""
         # Make sure we have an info object
         if isinstance(name, ZipInfo):
             # 'name' is already an info object
