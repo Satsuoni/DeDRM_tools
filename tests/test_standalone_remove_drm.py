@@ -28,6 +28,14 @@ def test_determine_file_type_plain_zip(tmp_path):
     assert remove_drm.determine_file_type(make_plain_zip(tmp_path)) == "ZIP"
 
 
+def test_determine_file_type_kfx_zip(tmp_path):
+    path = tmp_path / "input.kfx-zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("metadata.kfx", b"plain")
+        archive.writestr("book.kfx", b"\xeaDRMION\xee" + b"\x00" * 16)
+    assert remove_drm.determine_file_type(str(path)) == "KFX-ZIP"
+
+
 def test_determine_file_type_closes_its_own_handles(tmp_path, monkeypatch):
     # Stub the helpers from other modules: only this function's handles count.
     import ineptepub
