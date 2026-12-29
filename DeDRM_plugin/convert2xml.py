@@ -270,7 +270,6 @@ class PageParser(object):
         b'paragraph.class'     : (1, 'scalar_text', 0, 0),
         b'paragraph.firstWord' : (1, 'scalar_number', 0, 0),
         b'paragraph.lastWord'  : (1, 'scalar_number', 0, 0),
-        b'paragraph.lastWord'  : (1, 'scalar_number', 0, 0),
         b'paragraph.gridSize'  : (1, 'scalar_number', 0, 0),
         b'paragraph.gridBottomCenter'  : (1, 'scalar_number', 0, 0),
         b'paragraph.gridTopCenter'     : (1, 'scalar_number', 0, 0),
