@@ -143,7 +143,7 @@ class fixZip:
                 data = None
                 try:
                     data = self.inzip.read(zinfo.filename)
-                except zipfilerugged.BadZipfile or zipfilerugged.error:
+                except (zipfilerugged.BadZipfile, zipfilerugged.error):
                     local_name = self.getlocalname(zinfo)
                     data = self.getfiledata(zinfo)
                     zinfo.filename = local_name

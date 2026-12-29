@@ -2,6 +2,7 @@
 import os
 import zipfile
 
+import zipfilerugged
 import zipfix
 
 
@@ -34,3 +35,15 @@ def test_repair_book_round_trip(tmp_path):
 
 def test_repair_book_missing_input(tmp_path):
     assert zipfix.repairBook(str(tmp_path / "missing.epub"), str(tmp_path / "out.epub")) == 1
+
+
+def test_repair_book_falls_back_on_read_error(tmp_path, monkeypatch):
+    def fail(self, name, pwd=None):
+        raise zipfilerugged.error("synthetic read failure")
+
+    src, dst = tmp_path / "in.epub", tmp_path / "out.epub"
+    expected = _build_epub(src)
+    monkeypatch.setattr(zipfilerugged.ZipFile, "read", fail)
+    assert zipfix.repairBook(str(src), str(dst)) == 0
+    with zipfile.ZipFile(dst) as zf:
+        assert {i.filename: zf.read(i) for i in zf.infolist()} == expected
