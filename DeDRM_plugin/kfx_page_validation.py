@@ -55,7 +55,9 @@ def page_classes(raw):
 
 MIN_SAMPLES = 3
 MAX_SAMPLES = 5
-MAX_COMPONENT_BYTES = 2 * 1024 * 1024
+# Keep a hard upper bound for archive members, but accept large uncompressed
+# DRMION components that exceed the old 2 MiB limit.
+MAX_COMPONENT_BYTES = 16 * 1024 * 1024
 
 
 def _sample_indices(count):
