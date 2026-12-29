@@ -106,6 +106,36 @@ def test_oracle_lucky_padding_does_not_vouch_for_a_wrong_key(tmp_path):
     assert kfxdedrm._key_passes_oracle(lucky, book) is False
 
 
+# what a decompressed KFX page starts with
+CONT_TEXT = b"CONT" + TEXT
+
+
+@pytest.mark.parametrize("props", [None, OTHER_PROPS], ids=["uncompressed", "compressed"])
+def test_oracle_accepts_only_the_right_key_for_a_cont_page(tmp_path, monkeypatch, props):
+    # without the DRMION parse, so it is the CONT head that proves the key
+    monkeypatch.setattr(kfxdedrm, "_key_opens_drmion", lambda derived, source: False)
+    book = _kfx_zip(tmp_path / "b.kfx-zip", {
+        "book.kfx": build_drmion([drmion_encrypted_page(GOOD_KEY, CONT_TEXT, props)])})
+    assert kfxdedrm._key_passes_oracle(GOOD_KEY, book) is True
+    assert kfxdedrm._key_passes_oracle(WRONG_KEY, book) is False
+
+
+def test_oracle_lucky_padding_on_a_cont_page_does_not_vouch_for_a_wrong_key(tmp_path):
+    component = build_drmion([drmion_encrypted_page(GOOD_KEY, CONT_TEXT)])
+    book = _kfx_zip(tmp_path / "b.kfx-zip", {"book.kfx": component})
+
+    def parses(key):
+        try:
+            kfxdedrm.DrmIon(kfxdedrm.BytesIO(component[8:-8]),
+                            lambda _name: kfxdedrm._DerivedKeyVoucher(key)).parse(kfxdedrm.BytesIO())
+            return True
+        except Exception:
+            return False
+
+    lucky = next(key for key in (n.to_bytes(16, "big") for n in range(100000)) if parses(key))
+    assert kfxdedrm._key_passes_oracle(lucky, book) is False
+
+
 def test_bare_drmion_kfx_gives_actionable_error(tmp_path):
     kfx = tmp_path / "book.kfx"
     kfx.write_bytes(DRMION_MAGIC + b"\x00" * 16)
