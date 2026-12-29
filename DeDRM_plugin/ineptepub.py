@@ -163,7 +163,7 @@ class Decryptor(object):
 
 # check file to make check whether it's probably an Adobe Adept encrypted ePub
 def adeptBook(inpath):
-    with closing(ZipFile(open(inpath, 'rb'))) as inf:
+    with open(inpath, 'rb') as infp, closing(ZipFile(infp)) as inf:
         namelist = set(inf.namelist())
         if 'META-INF/rights.xml' not in namelist or \
            'META-INF/encryption.xml' not in namelist:
@@ -182,7 +182,7 @@ def adeptBook(inpath):
 
 def isPassHashBook(inpath):
     # If this is an Adobe book, check if it's a PassHash-encrypted book (B&N)
-    with closing(ZipFile(open(inpath, 'rb'))) as inf:
+    with open(inpath, 'rb') as infp, closing(ZipFile(infp)) as inf:
         namelist = set(inf.namelist())
         if 'META-INF/rights.xml' not in namelist or \
            'META-INF/encryption.xml' not in namelist:
@@ -203,7 +203,7 @@ def isPassHashBook(inpath):
 # This is used so that the Calibre plugin can pick the correct decryption key
 # first try without having to loop through all possible keys.
 def adeptGetUserUUID(inpath):
-    with closing(ZipFile(open(inpath, 'rb'))) as inf:
+    with open(inpath, 'rb') as infp, closing(ZipFile(infp)) as inf:
         try:
             rights = etree.fromstring(inf.read('META-INF/rights.xml'))
             adept = lambda tag: '{%s}%s' % (NSMAP['adept'], tag)
@@ -233,7 +233,7 @@ def removeHardening(rights, keytype, keydata):
     return unpad(AES.new(kek, AES.MODE_CBC, kekiv).decrypt(keydata), 16) # PKCS#7
 
 def decryptBook(userkey, inpath, outpath):
-    with closing(ZipFile(open(inpath, 'rb'))) as inf:
+    with open(inpath, 'rb') as infp, closing(ZipFile(infp)) as inf:
         namelist = inf.namelist()
         if 'META-INF/rights.xml' not in namelist or \
            'META-INF/encryption.xml' not in namelist:
@@ -284,7 +284,7 @@ def decryptBook(userkey, inpath, outpath):
             encryption = inf.read('META-INF/encryption.xml')
             decryptor = Decryptor(bookkey, encryption)
             kwds = dict(compression=ZIP_DEFLATED, allowZip64=False)
-            with closing(ZipFile(open(outpath, 'wb'), 'w', **kwds)) as outf:
+            with open(outpath, 'wb') as outfp, closing(ZipFile(outfp, 'w', **kwds)) as outf:
 
                 for path in (["mimetype"] + namelist):
                     data = inf.read(path)

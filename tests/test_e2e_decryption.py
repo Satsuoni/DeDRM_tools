@@ -60,6 +60,7 @@ def test_adept_epub_round_trip(tmp_path):
     userkey = build_adept_epub(str(book), ADEPT_CONTENT)
 
     assert ineptepub.adeptBook(str(book)) is True
+    assert ineptepub.isPassHashBook(str(book)) is False
     assert ineptepub.decryptBook(userkey, str(book), str(out)) == 0
 
     with zipfile.ZipFile(str(out)) as zf:
@@ -88,6 +89,8 @@ def test_drm_free_epub_is_reported_as_such(tmp_path):
         zf.writestr(zipfile.ZipInfo('mimetype'), 'application/epub+zip', zipfile.ZIP_STORED)
         zf.writestr(ADEPT_CHAPTER, ADEPT_CONTENT)
     assert ineptepub.adeptBook(str(plain)) is False
+    assert ineptepub.isPassHashBook(str(plain)) is False
+    assert ineptepub.adeptGetUserUUID(str(plain)) is None
     assert ineptepub.decryptBook(b'', str(plain), str(tmp_path / "o.epub")) == 1
 
 
@@ -137,6 +140,7 @@ def test_run_decrypts_end_to_end_without_calibre(tmp_path, ext, monkeypatch, res
     assert result is not None
     assert os.path.abspath(result) != os.path.abspath(str(book)), \
         "%s came back untouched - run() did not dispatch it" % ext
-    blob = open(result, 'rb').read()
+    with open(result, 'rb') as fh:
+        blob = fh.read()
     for page in PAGES:
         assert page in blob
