@@ -25,6 +25,11 @@ except ImportError:
     zlib = None
     crc32 = binascii.crc32
 
+try:
+    unicode
+except NameError:
+    unicode = str        # Python 3
+
 __all__ = ["BadZipfile", "error", "ZIP_STORED", "ZIP_DEFLATED", "is_zipfile",
            "ZipInfo", "ZipFile", "PyZipFile", "LargeZipFile" ]
 
