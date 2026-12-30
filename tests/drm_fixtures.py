@@ -6,6 +6,7 @@ mock. Each builder asserts that the plaintext canary is absent from the file it
 wrote, so a builder that silently stops encrypting fails loudly.
 """
 import base64
+import lzma
 import struct
 import zipfile
 import zlib
@@ -117,3 +118,77 @@ def build_adept_epub(path, content):
     with open(path, 'rb') as fh:
         assert content not in fh.read(), "plaintext leaked: not encrypted"
     return rsa.export_key('DER')
+
+
+def _ion_len(n):
+    out = [n & 0x7F | 0x80]
+    while n > 0x7F:
+        n >>= 7
+        out.insert(0, n & 0x7F)
+    return bytes(out)
+
+
+def _ion_value(type_code, body):
+    if len(body) < 14:
+        return bytes([type_code << 4 | len(body)]) + body
+    return bytes([type_code << 4 | 14]) + _ion_len(len(body)) + body
+
+
+def _ion_uint(n):
+    return n.to_bytes((n.bit_length() + 7) // 8, 'big')
+
+
+def _ion_struct(fields):
+    return _ion_value(13, b''.join(_ion_len(sid) + value for sid, value in fields))
+
+
+def _ion_annotated(sid, value):
+    note = _ion_len(sid)
+    return _ion_value(14, _ion_len(len(note)) + note + value)
+
+
+def _drm_sid(name):
+    from DeDRM_plugin.ion import SYM_NAMES
+    return 10 + SYM_NAMES.index(name)       # the 9 system symbols come first
+
+
+def drmion_encrypted_page(key, data, lzma_props=None):
+    """One EncryptedPage; LZMA-compressed when lzma_props is given."""
+    if lzma_props is not None:
+        filters = [dict({'id': lzma.FILTER_LZMA1, 'dict_size': 1 << 16}, **lzma_props)]
+        data = b'\0' + lzma.compress(data, format=lzma.FORMAT_ALONE, filters=filters)
+    iv = bytes(range(16))
+    ciphertext = AES.new(key, AES.MODE_CBC, iv).encrypt(_pkcs7(data))
+    fields = [(_drm_sid('cipher_text'), _ion_value(10, ciphertext)),
+              (_drm_sid('cipher_iv'), _ion_value(10, iv))]
+    if lzma_props is not None:
+        fields.append((_drm_sid('compression_algorithm'),
+                       _ion_annotated(_drm_sid('com.amazon.drm.Compressed@1.0'),
+                                      _ion_value(8, b'lzma'))))
+    return _ion_annotated(_drm_sid('com.amazon.drm.EncryptedPage@1.0'), _ion_struct(fields))
+
+
+def drmion_plaintext_page(data):
+    """One PlainText page, which no key is needed for."""
+    return _ion_annotated(_drm_sid('com.amazon.drm.PlainText@1.0'),
+                          _ion_struct([(_drm_sid('data'), _ion_value(10, data))]))
+
+
+def build_drmion(pages):
+    """A DRMION component holding the given pages."""
+    from DeDRM_plugin.ion import SYM_NAMES
+    imported = _ion_struct([(4, _ion_value(8, b'ProtectedData')),       # name
+                            (5, _ion_value(2, b'\x01')),                # version
+                            (8, _ion_value(2, _ion_uint(len(SYM_NAMES))))])  # max_id
+    symbols = _ion_annotated(3, _ion_struct([(6, _ion_value(11, imported))]))
+    metadata = _ion_annotated(_drm_sid('com.amazon.drm.EnvelopeMetadata@1.0'),
+                              _ion_struct([(_drm_sid('encryption_voucher'),
+                                            _ion_value(8, b'voucher'))]))
+    envelope = _ion_annotated(_drm_sid('com.amazon.drm.Envelope@1.0'),
+                              _ion_value(11, metadata + b''.join(pages)))
+
+    def marker(name):
+        return _ion_annotated(_drm_sid(name), _ion_value(7, _ion_uint(_drm_sid(name))))
+
+    return (b'\xeaDRMION\xee' + b'\xe0\x01\x00\xea' + symbols + marker('doctype')
+            + envelope + marker('enddoc') + b'\0' * 8)

@@ -238,8 +238,123 @@ def _stage_credential_maps(candidate_strings):
     return maps
 
 
+def _drmion_components(source):
+    """The bytes of each DRMION component of the delivery, one at a time.
+
+    source is raw component bytes, a directory, a zip or a single file.
+    """
+    if isinstance(source, (bytes, bytearray)):
+        data = bytes(source)
+        if data.startswith(DRMION_MAGIC):
+            yield data
+        return
+    path = source if isinstance(source, str) else str(source)
+    if os.path.isdir(path):
+        for name in sorted(os.listdir(path)):
+            item = os.path.join(path, name)
+            if not os.path.isfile(item):
+                continue
+            with open(item, 'rb') as handle:
+                head = handle.read(len(DRMION_MAGIC))
+                if head == DRMION_MAGIC:
+                    yield head + handle.read()
+    elif zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path, 'r') as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                with archive.open(info) as handle:
+                    head = handle.read(len(DRMION_MAGIC))
+                    if head == DRMION_MAGIC:
+                        yield head + handle.read()
+    elif os.path.isfile(path):
+        with open(path, 'rb') as handle:
+            head = handle.read(len(DRMION_MAGIC))
+            if head == DRMION_MAGIC:
+                yield head + handle.read()
+
+
+def _key_opens_cont_page(key, source):
+    """Does a component's first encrypted page decrypt to a CONT container?
+
+    Decompressed KFX pages start with CONT (reported from experience, not checked on
+    every book), so this only ever accepts a key. Only the head of the page is read:
+    either CONT itself, or the 00 tag and an LZMA-alone stream that expands to it,
+    whatever its properties byte.
+    """
+    if not key or len(key) != 16 or source is None:
+        return False
+    try:
+        import lzma
+        from kfx_stages import _aes, _envelope
+    except Exception:  # noqa: BLE001 - no kfx_stages: let the caller keep its verdict
+        return False
+
+    try:
+        for data in _drmion_components(source):
+            try:
+                page = next(((iv, ct) for iv, ct in _envelope.envelope_pages(data)
+                             if iv is not None), None)
+                if page is None:
+                    continue
+                iv, ct = page
+                size = min(64, len(ct) - len(ct) % 16)
+                head = _aes.aes_cbc_decrypt(key, iv, ct[:size])
+                if head.startswith(_envelope.CONT_MAGIC):
+                    return True
+                if head.startswith(b'\x00'):
+                    decompressor = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
+                    if decompressor.decompress(head[1:], max_length=4) == _envelope.CONT_MAGIC:
+                        return True
+            except Exception:  # noqa: BLE001 - wrong key (bad LZMA) or unreadable component
+                continue
+    except Exception:  # noqa: BLE001 - unreadable delivery: let the caller keep its verdict
+        return False
+    return False
+
+
+def _key_opens_drmion(key, source):
+    """Does this key open at least one encrypted DRMION component of the delivery?
+
+    Some newer whitebox vouchers use pages whose compression header does not match
+    the legacy 00 5d first-page oracle, while the derived content key still opens the
+    DRMION Ion document correctly. Use the real DRMION parse as a secondary check so
+    a valid derived key is not discarded because of a false oracle rejection.
+    """
+    if not key or len(key) != 16 or source is None:
+        return False
+    try:
+        from kfx_page_validation import MIN_SAMPLES, page_classes
+    except Exception:  # noqa: BLE001 - no validator: let the caller keep its verdict
+        return False
+
+    try:
+        for data in _drmion_components(source):
+            try:
+                holder = _DerivedKeyVoucher(key)
+                outfile = BytesIO()
+                DrmIon(BytesIO(data[8:-8]), lambda _name, h=holder: h).parse(outfile)
+                if not outfile.getvalue():
+                    continue
+                # A parse only proves the key if it had to decrypt something hard to fake:
+                # PlainText pages ignore the key, and one uncompressed page passes the
+                # padding check for about 1 wrong key in 256.
+                classes = page_classes(data)
+                if classes.get('compressed', 0) or classes.get('encrypted_pages', 0) >= MIN_SAMPLES:
+                    return True
+            except Exception:  # noqa: BLE001 - wrong key or unreadable component
+                continue
+    except Exception:  # noqa: BLE001 - unreadable delivery: let the caller keep its verdict
+        return False
+    return False
+
+
 def _key_passes_oracle(key, oracle_source):
-    """Accept compressed LZMA or independently verified uncompressed DRMION pages."""
+    """Accept compressed LZMA or independently verified uncompressed DRMION pages.
+
+    When the first-page oracle rejects, a page opening as CONT, then a full DRMION
+    parse, can still accept the key.
+    """
     if oracle_source is None or not key or len(key) != 16:
         return True
     stages = _stage_ladder()
@@ -257,6 +372,10 @@ def _key_passes_oracle(key, oracle_source):
                 verdict = dict(verdict, verdict='CONFIRMED')
         except Exception:
             pass  # retain the original rejection for malformed or ambiguous pages
+    if verdict is not None and verdict.get('verdict') == 'REJECTED':
+        if (_key_opens_cont_page(key, oracle_source)
+                or _key_opens_drmion(key, oracle_source)):
+            verdict = dict(verdict, verdict='CONFIRMED')
     return not (verdict is not None and verdict.get('verdict') == 'REJECTED')
 
 
